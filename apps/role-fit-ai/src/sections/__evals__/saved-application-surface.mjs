@@ -312,12 +312,12 @@ assert.ok(
 assert.ok(app.includes("stackedViewerOpen={Boolean(documentPreview)}"));
 assert.match(
   app,
-  /function ApplicationModalLoading[\s\S]{0,900}?useModalFocus\([\s\S]{0,500}?role="dialog"[\s\S]{0,120}?aria-modal="true"[\s\S]{0,300}?onKeyDown=\{handleKeyDown\}/,
+  /function ModalLoading[\s\S]{0,900}?useModalFocus\([\s\S]{0,500}?role="dialog"[\s\S]{0,120}?aria-modal="true"[\s\S]{0,300}?onKeyDown=\{handleKeyDown\}/,
   "the lazy Application Detail fallback has the same modal keyboard boundary as the loaded dialog"
 );
 assert.match(
   app,
-  /function ApplicationModalLoading[\s\S]{0,1300}?ref=\{closeRef\}[\s\S]{0,180}?onClick=\{onClose\}/,
+  /function ModalLoading[\s\S]{0,1300}?ref=\{closeRef\}[\s\S]{0,180}?onClick=\{onClose\}/,
   "the lazy Application Detail fallback stays dismissible while its chunk loads"
 );
 assert.ok(postingOverlay.includes('className="preview-overlay application-posting-overlay"'));

@@ -27,6 +27,7 @@ type ResumeImportReviewProps = {
   existingVariantNames: readonly string[];
   variantFileName: (label: string) => string;
   saving: boolean;
+  saveBlocked: boolean;
   onSave: (fileName: string) => void;
   onDiscard: () => void;
   onDismissRefusal: () => void;
@@ -45,6 +46,7 @@ export function ResumeImportReview({
   existingVariantNames,
   variantFileName,
   saving,
+  saveBlocked,
   onSave,
   onDiscard,
   onDismissRefusal,
@@ -86,7 +88,7 @@ export function ResumeImportReview({
 
   function save(event: FormEvent) {
     event.preventDefault();
-    if (fileName && !saving) onSave(fileName);
+    if (fileName && !saving && !saveBlocked) onSave(fileName);
   }
 
   return (
@@ -237,7 +239,7 @@ export function ResumeImportReview({
             <p className="resume-import__note">Replaces the saved {fileName}; the earlier version goes to history.</p>
           ) : null}
           <div className="resume-import__actions">
-            <button type="submit" className="primary-button is-compact" disabled={!fileName || saving}>
+            <button type="submit" className="primary-button is-compact" disabled={!fileName || saving || saveBlocked}>
               {saving ? "Saving…" : "Save variant"}
             </button>
             <button type="button" className="secondary-button is-compact" onClick={onDiscard} disabled={saving}>

@@ -12,7 +12,20 @@ import {
   applicationFilesDir,
   writeApplicationFile
 } from "./documents.ts";
-import { readApplications } from "./storage.ts";
+import { readApplications, type writeApplicationsSnapshot } from "./storage.ts";
+
+// File mutations replace exactly one existing row, preserving tracker order.
+// Only a client holding the pre-write snapshot can advance from that row alone.
+export function fileWriteResponse(
+  id: string,
+  baseRevision: unknown,
+  previousRevision: string,
+  saved: Awaited<ReturnType<typeof writeApplicationsSnapshot>>
+) {
+  const application = saved.applications.find((row) => row.id === id);
+  if (typeof baseRevision !== "string") return { application, applications: saved.applications };
+  return { application, revision: baseRevision === previousRevision ? saved.revision : null };
+}
 
 export function storageErrorMessage(error: unknown, fallback: string): string {
   return error instanceof ApplicationsStorageError ? error.message : fallback;

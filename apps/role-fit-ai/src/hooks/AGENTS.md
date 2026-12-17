@@ -221,9 +221,10 @@ browser-side effects; components render them and App composes them.
   defaults the composer to Add a detail even beside draft text, because the
   reply is the missing evidence; `refine()` with an instruction (a chip) or an
   explicit `"refinement"` mode (Refine this answer) is always a refinement.
-  `useApplicationFiles` sends the current application revision and refreshes
-  the authoritative tracker after the server atomically commits one strict
-  source or explicit PDF with that document's metadata. Saved-state comparison
+  `useApplicationFiles` refreshes before each queued mutation and sends both
+  the row and tracker revisions. `useApplications` adopts the returned row
+  only against that exact confirmed snapshot with no optimistic edit or GET
+  in flight. A conflict, missing revision, or race requires a fresh read. Saved-state comparison
   includes the complete source fingerprint, so style-only edits remain
   retryable and updating one document never rewrites the other. Its pending
   state covers the complete file operation so modal close and browser unload
@@ -284,6 +285,10 @@ browser-side effects; components render them and App composes them.
   later edits with an earlier-wording label and clear on source replacement;
   preserving concerns must not advertise an expired undo. Known Resume source
   warnings accompany Cover and answer requests and results.
+- `useResumeExport` memoizes the strict editable source for recovery, workspace
+  saves, downloads and application documents. A codec refusal keeps the editor
+  usable, preserves the last recovery draft and blocks only writes that need
+  the invalid source. Never replace it with an older snapshot.
 - Both editors recover unsaved work the same way: `useAutosaveDraft` and
   `useCoverLetterAutosaveDraft` each own one document's debounced draft, over
   the shared rules in `lib/autosaveDraftStorage.ts` (same-tab recovery, live

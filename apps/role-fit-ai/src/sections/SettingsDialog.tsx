@@ -1,4 +1,4 @@
-import { useRef, type Ref } from "react";
+import { useRef, type RefObject } from "react";
 import { RotateCcw, X } from "lucide-react";
 
 import { useModalFocus } from "@typeset/editor/hooks/useModalFocus.ts";
@@ -101,7 +101,7 @@ export type SettingsDialogProps = {
   // ----- Background -----
   profileBackground: string;
   onProfileBackgroundChange: (value: string) => void;
-  profileBackgroundRef?: Ref<HTMLTextAreaElement>;
+  profileBackgroundRef?: RefObject<HTMLTextAreaElement | null>;
   // The open resume whose entries organise the Background; null (no real
   // resume open) falls back to the plain text field.
   profileResume: ResumeData | null;
@@ -136,7 +136,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const handleKeyDown = useModalFocus({
     active: true,
     containerRef: cardRef,
-    initialFocusRef: closeRef,
+    initialFocusRef: props.profileBackgroundRef ?? closeRef,
     onClose
   });
 

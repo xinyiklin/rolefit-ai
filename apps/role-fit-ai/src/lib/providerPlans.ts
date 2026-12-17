@@ -3,6 +3,7 @@ import {
   modelOptionsByProvider,
   providerFor,
   providerOption,
+  vendorTransports,
   type AiProviderValue,
   type AiTransport,
   type AiVendor
@@ -75,12 +76,13 @@ export function vendorTransport(stages: Stages, vendor: AiVendor): VendorTranspo
 }
 
 // The transport a plan uses for a vendor: the one its stages already use when
-// that provider is added, else an added CLI, else an added API, else CLI.
+// that provider is added, else the first added transport in vendor priority
+// order (Antigravity → CLI → API for Claude; CLI → API for OpenAI), else default.
 export function preferredTransport(stages: Stages, vendor: AiVendor, added: ReadonlySet<string>): AiTransport {
+  const transports = vendorTransports[vendor];
   const current = vendorTransport(stages, vendor);
-  if ((current === "cli" || current === "api") && added.has(providerFor(vendor, current))) return current;
-  if (added.has(providerFor(vendor, "cli"))) return "cli";
-  return added.has(providerFor(vendor, "api")) ? "api" : "cli";
+  if (current !== "mixed" && current !== "unused" && added.has(providerFor(vendor, current))) return current;
+  return transports.find((transport) => added.has(providerFor(vendor, transport))) ?? transports[0];
 }
 
 export function switchVendorTransport(stages: Stages, vendor: AiVendor, transport: AiTransport): StagesChange {

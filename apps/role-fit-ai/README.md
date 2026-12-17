@@ -227,7 +227,7 @@ offers 30 bundled families; each loads only when a document uses it.
   that exact browser origin once in the companion. The extension does not
   estimate fit locally; Fit Assessment runs in Prepare against the selected resume. See
   [Browser extension](#browser-extension).
-- **Explicit four-provider setup** — the companion can add **Claude · CLI** (Claude Code), **Claude · API**, **OpenAI · CLI** (Codex), and **OpenAI · API**. CLI paths use their provider-owned account sessions and API paths use a locally encrypted key; both run the same models at the same effort, and a Plan or per-vendor CLI/API switch rewrites the stages in one step. Settings > Models shows only providers the user explicitly added, keeps configured-but-unready providers visible with reconnect guidance, and never silently switches a stage to a paid provider.
+- **Explicit five-provider setup** — the companion can add **Antigravity · CLI** (`agy`, serving Claude Sonnet/Opus and Gemini 4), **Claude · CLI** (Claude Code), **Claude · API**, **OpenAI · CLI** (Codex), and **OpenAI · API**. CLI paths use their provider-owned account sessions and API paths use a locally encrypted key; a Plan or per-vendor transport switch (Antigravity / CLI / API for Claude; CLI / API for OpenAI) rewrites the stages in one step. Settings > Models shows only providers the user explicitly added, keeps configured-but-unready providers visible with reconnect guidance, and never silently switches a stage to a paid provider.
 - **One-pass Resume Polish (optional review pass)** — one provider operation proposes grounded edits
   through flat target IDs. Skills category labels are locked; actual skill lists
   remain editable. Unknown targets and unsafe/unusable mutations are rejected;
@@ -389,7 +389,7 @@ React 19 · TypeScript · Vite · Node.js (reusable `server/runtime.ts`) ·
 Electron 44 desktop companion · shared `@typeset/engine` / `@typeset/editor`
 workspaces · custom CSS · `lucide-react` icons
 
-No hosted RoleFit backend, database, or account system. Supported provider integrations: Claude · CLI (Claude Code) · Claude · API · OpenAI · CLI (Codex) · OpenAI · API.
+No hosted RoleFit backend, database, or account system. Supported provider integrations: Antigravity · CLI (`agy`) · Claude · CLI (Claude Code) · Claude · API · OpenAI · CLI (Codex) · OpenAI · API.
 
 ## Run
 
@@ -428,7 +428,7 @@ through a clean companion restart.
 `ROLEFIT_DESKTOP_PORT` is a locked per-launch override. Its typed
 preload exposes fixed write-only API-key setup, provider removal/status,
 external-terminal sign-in, install/sign-in-guide, and browser-open methods for
-the closed four-provider catalog. The companion never renders the Drafting Desk,
+the closed five-provider catalog. The companion never renders the Drafting Desk,
 duplicates product APIs, or receives resume/job payloads over Electron IPC. Its
 local server owns workspace and tracker files. Changing the port also changes
 the browser origin, so browser-local draft and preference storage is separate
@@ -477,11 +477,12 @@ npm run test:rolefit:desktop:packaged
 
 ## AI setup
 
-RoleFit supports two vendors, **Claude** and **OpenAI**, each over a **CLI**
-(your Claude Code or Codex account) or an **API** key: *Claude · CLI*,
-*Claude · API*, *OpenAI · CLI*, and *OpenAI · API*. Add providers in the
-Electron companion, then choose among them in **Settings > Models**, opened from
-the foot of the studio tab rail.
+RoleFit supports five providers across two vendor groups — **Claude**
+(**Antigravity**, **CLI**, or **API**) and **OpenAI** (**CLI** or **API**):
+*Antigravity · CLI* (`agy`, serving Claude Sonnet/Opus and Gemini 4),
+*Claude · CLI* (Claude Code), *Claude · API*, *OpenAI · CLI* (Codex), and
+*OpenAI · API*. Add providers in the Electron companion, then choose among them
+in **Settings > Models**, opened from the foot of the studio tab rail.
 
 Two controls sit above the stage rows. Each rewrites the rows once, and each
 row stays editable afterward:
@@ -489,9 +490,10 @@ row stays editable afterward:
 - **Plan** sets every stage's vendor, model, and effort: **Hybrid
   (recommended)**, **Claude only**, or **OpenAI only**, once each vendor it
   uses is added. It reads *Custom* once the rows match none of them.
-- **Claude** and **OpenAI** each switch that vendor's stages between **CLI**
-  and **API**, keeping each stage's model and effort. A transport is available
-  once that provider is added in the companion; mixed stages show *Mixed*.
+- **Claude** (**Antigravity** / **CLI** / **API**) and **OpenAI** (**CLI** /
+  **API**) each switch that vendor's stages between transports, keeping each
+  stage's model and effort where supported. A transport is available once that
+  provider is added in the companion; mixed stages show *Mixed*.
 
 Every stage row stays visible together:
 
@@ -562,10 +564,12 @@ signing in happens entirely through the provider's own CLI. Claude Code and
 Codex expose a machine-readable auth status, so the companion can show
 **Sign-in required**, **Signed in**, or **Ready** for them.
 
-Antigravity (`agy`) is no longer supported. A stage saved with Antigravity
-returns to that stage's default setting, saved backups and
-preferences stay readable, and the companion drops Antigravity from its provider
-list while keeping your API keys and other providers.
+Antigravity (`agy` 1.1.11, D108) is supported alongside Claude Code and Codex
+and serves as the default Claude CLI transport (Claude Opus 5.5 and Sonnet 5.5
+at Low–High, plus Gemini 4 Neon/Hydrogen at Low–Extra high and Gemini 4 Carbon
+at Low–High). Because `agy` 1.1.x has no local auth-status subcommand, the
+companion shows **Ready to verify** once installed and added, and offers a
+**Sign in** action that opens `agy` in a terminal.
 
 **Models.** A vendor's CLI and API offer the same current models: Claude Fable
 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5; OpenAI GPT-6.2 Astra, GPT-6.2 Sol,
@@ -595,6 +599,9 @@ The CLIs sign in with their own commands, the same ones the companion's **Sign
 in** action runs:
 
 ```bash
+# requires a current Antigravity CLI installation (Google sign-in in the TUI)
+agy
+
 # requires a current Claude Code installation and an account with CLI access
 claude auth login --claudeai
 
@@ -618,10 +625,12 @@ The local server shells out to configured, ready CLIs for AI-backed job
 preparation, resume tailoring, cover-letter, and application-answer requests —
 no API key required.
 The CLI auth/session remains provider-owned and tied to the device. Prompts
-reach both CLIs on stdin (Claude Code's system prompt through a private temp
-file), never in the process argument list.
+reach Claude Code and Codex on stdin (Claude Code's system prompt through a
+private temp file), never in the process argument list; Antigravity CLI accepts
+print prompts via `--print=<prompt>` in an isolated temp directory with launch
+guards.
 
-> **Provider support:** RoleFit intentionally exposes only the two subscription CLIs plus the native OpenAI Responses and Claude Messages APIs. Other adapters were removed until they have current contracts and live verification. CLI entitlements and API model access still depend on the signed-in account.
+> **Provider support:** RoleFit exposes the three subscription CLIs (Antigravity, Claude Code, Codex) plus the native OpenAI Responses and Claude Messages APIs. CLI entitlements and API model access still depend on the signed-in account.
 
 URL, pasted-text, and extension intake request AI-backed Job analysis when its
 provider is available. RoleFit publishes the deterministic brief first; without
@@ -1046,7 +1055,7 @@ server/
   ai/                            # /api/resume-polish + /api/job-analysis: routes, providers,
                                  #   clients, prompts, sanitize, grounding,
                                  #   json, errors, coverLetter + applicationAnswers
-  ai-cli/index.ts               # Claude Code / Codex CLI shell-out
+  ai-cli/index.ts               # Antigravity / Claude Code / Codex CLI shell-out
   applications/                  # pipeline tracker storage (index) + HTTP routes
   base64.ts                     # base64 <-> Buffer helpers (base-resume / PDF artifact I/O)
   extension/                     # browser-extension API routes, duplicate status, inbox handoff

@@ -185,9 +185,10 @@ assert.deepEqual(
   [
     "C:\\Users\\provider\\.local\\bin",
     "C:\\Users\\provider\\AppData\\Roaming\\npm",
+    "C:\\Users\\provider\\AppData\\Local\\agy\\bin",
     "C:\\Users\\provider\\AppData\\Local\\Microsoft\\WinGet\\Links"
   ],
-  "packaged Windows discovery covers fixed native, npm, and WinGet locations"
+  "packaged Windows discovery covers fixed native, npm, Antigravity, and WinGet locations"
 );
 assert.deepEqual(
   buildCliProcessEnvironment(
@@ -204,6 +205,7 @@ assert.deepEqual(
 
 const probeRequests = [];
 const probeResponses = new Map([
+  ["agy --version", completed("1.1.11\n")],
   ["claude --version", completed("2.1.212 (Claude Code)\n")],
   ["claude auth status --json", completed('{"loggedIn":false,"email":"must-not-escape"}', "", 1)],
   ["codex --version", completed("codex-cli 0.144.5\n")],
@@ -245,10 +247,19 @@ const manager = createCliProviderManager({
 const initial = await manager.getStatuses();
 assert.deepEqual(initial, [
   {
+    id: "antigravity-cli",
+    label: "Antigravity CLI",
+    installed: true,
+    authState: "unknown",
+    signInFlow: "manual",
+    guidance: "Antigravity CLI is installed. Run `agy` in a terminal to sign in with Google if you have not already."
+  },
+  {
     id: "claude-cli",
     label: "Claude Code",
     installed: true,
     authState: "signed-out",
+    signInFlow: "managed",
     guidance: "Sign in to Claude Code to use this provider."
   },
   {
@@ -256,6 +267,7 @@ assert.deepEqual(initial, [
     label: "Codex CLI",
     installed: true,
     authState: "signed-in",
+    signInFlow: "managed",
     guidance: "Codex CLI is connected through its local CLI session."
   }
 ]);
@@ -271,6 +283,7 @@ assert.deepEqual(
     outputLimitBytes
   })),
   [
+    { command: "agy", args: ["--version"], timeoutMs: 5_000, outputLimitBytes: 16_384 },
     { command: "claude", args: ["--version"], timeoutMs: 5_000, outputLimitBytes: 16_384 },
     { command: "codex", args: ["--version"], timeoutMs: 5_000, outputLimitBytes: 16_384 },
     { command: "claude", args: ["auth", "status", "--json"], timeoutMs: 5_000, outputLimitBytes: 16_384 },
@@ -289,6 +302,10 @@ for (const request of probeRequests) {
   assert.doesNotMatch(JSON.stringify(request.environment), /must-not-cross|unexpected-module/);
 }
 
+assert.deepEqual(await manager.openSignInInTerminal("antigravity-cli"), {
+  status: "opened",
+  guidance: "Antigravity CLI sign-in opened in a terminal. Finish it there, then check again."
+});
 assert.deepEqual(await manager.openSignInInTerminal("claude-cli"), {
   status: "opened",
   guidance: "Claude Code sign-in opened in a terminal. Finish it there, then check again."
@@ -297,7 +314,6 @@ assert.deepEqual(await manager.openSignInInTerminal("codex-cli"), {
   status: "opened",
   guidance: "Codex CLI sign-in opened in a terminal. Finish it there, then check again."
 });
-await assert.rejects(() => manager.openSignInInTerminal("antigravity-cli"), /Unsupported CLI provider/);
 assert.deepEqual(
   terminalLaunches.map(({ providerId, command, args }) => ({
     providerId,
@@ -305,6 +321,7 @@ assert.deepEqual(
     args: [...args]
   })),
   [
+    { providerId: "antigravity-cli", command: "agy", args: [] },
     {
       providerId: "claude-cli",
       command: "claude",
@@ -353,8 +370,8 @@ const oversizedManager = createCliProviderManager({
   }
 });
 const oversizedStatuses = await oversizedManager.getStatuses();
-assert.equal(oversizedStatuses[0].authState, "unknown", "oversized status output fails closed");
-assert.equal(oversizedStatuses[1].authState, "unknown", "unrecognized bounded output fails closed");
+assert.equal(oversizedStatuses[1].authState, "unknown", "oversized status output fails closed");
+assert.equal(oversizedStatuses[2].authState, "unknown", "unrecognized bounded output fails closed");
 await oversizedManager.shutdown();
 
 const missingManager = createCliProviderManager({
@@ -377,8 +394,9 @@ const failedVersionManager = createCliProviderManager({
 const failedVersionStatuses = await failedVersionManager.getStatuses();
 assert(failedVersionStatuses.every((status) => status.installed === false));
 assert(failedVersionStatuses.every((status) => status.authState === "unknown"));
-assert.equal(failedVersionStatuses[0].guidance, "Install Claude Code to connect this provider.");
-assert.deepEqual(failedVersionRequests, ["--version", "--version"], "no status probe runs for a missing CLI");
+assert.equal(failedVersionStatuses[0].guidance, "Install Antigravity CLI to connect this provider.");
+assert.equal(failedVersionStatuses[1].guidance, "Install Claude Code to connect this provider.");
+assert.deepEqual(failedVersionRequests, ["--version", "--version", "--version"], "no status probe runs for a missing CLI");
 await failedVersionManager.shutdown();
 
 // The real spawn path: an empty PATH on Windows reaches cmd.exe's not-recognized
@@ -386,7 +404,7 @@ await failedVersionManager.shutdown();
 const missingCliDirectory = await mkdtemp(join(tmpdir(), "rolefit-missing-cli-"));
 try {
   if (process.platform !== "win32") {
-    for (const command of ["claude", "codex"]) {
+    for (const command of ["agy", "claude", "codex"]) {
       const shim = join(missingCliDirectory, command);
       await writeFile(shim, "#!/bin/sh\nexit 127\n");
       await chmod(shim, 0o755);

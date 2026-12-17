@@ -63,13 +63,23 @@ const CLI_CHILD_ALLOWED_ENV_KEYS = new Set([
 type ProviderSpec = Readonly<{
   id: RoleFitCliProviderId;
   label: string;
-  command: "claude" | "codex";
+  command: "agy" | "claude" | "codex";
   versionArgs: readonly string[];
-  statusArgs: readonly string[];
+  statusArgs: readonly string[] | null;
   terminalSignInArgs: readonly string[];
 }>;
 
 const PROVIDER_SPECS: readonly ProviderSpec[] = Object.freeze([
+  Object.freeze({
+    id: "antigravity-cli",
+    label: "Antigravity CLI",
+    command: "agy",
+    versionArgs: Object.freeze(["--version"]),
+    // agy 1.1.x has no side-effect-free local auth-status subcommand. Its
+    // first-run Google sign-in runs inside the interactive `agy` TUI.
+    statusArgs: null,
+    terminalSignInArgs: Object.freeze([])
+  }),
   Object.freeze({
     id: "claude-cli",
     label: "Claude Code",
@@ -226,6 +236,7 @@ export function packagedCliSearchPaths(
     const candidates = [
       win32.join(homeDirectory, ".local", "bin"),
       environment.APPDATA ? win32.join(environment.APPDATA, "npm") : null,
+      environment.LOCALAPPDATA ? win32.join(environment.LOCALAPPDATA, "agy", "bin") : null,
       environment.LOCALAPPDATA
         ? win32.join(environment.LOCALAPPDATA, "Microsoft", "WinGet", "Links")
         : null
@@ -675,6 +686,9 @@ function guidanceFor(
   authState: RoleFitCliAuthState
 ): string {
   if (!installed) return `Install ${spec.label} to connect this provider.`;
+  if (!spec.statusArgs) {
+    return `${spec.label} is installed. Run \`${spec.command}\` in a terminal to sign in with Google if you have not already.`;
+  }
   if (authState === "signed-in") return `${spec.label} is connected through its local CLI session.`;
   if (authState === "signed-out") return `Sign in to ${spec.label} to use this provider.`;
   return `${spec.label} is installed, but RoleFit could not confirm its sign-in status.`;
@@ -736,7 +750,7 @@ export function createCliProviderManager(
       // instead of failing to spawn, so only a successful version probe proves installation.
       const installed = versionProbe.kind === "completed" && versionProbe.exitCode === 0;
       let authState: RoleFitCliAuthState = "unknown";
-      if (installed) {
+      if (installed && spec.statusArgs) {
         authState = authStateFor(
           spec.id,
           await safeProbe(runProbe, spec, spec.statusArgs, childEnvironment)
@@ -747,6 +761,7 @@ export function createCliProviderManager(
         label: spec.label,
         installed,
         authState,
+        signInFlow: spec.statusArgs ? "managed" : "manual",
         guidance: guidanceFor(spec, installed, authState)
       });
     }));

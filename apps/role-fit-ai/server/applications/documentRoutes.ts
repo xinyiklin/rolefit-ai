@@ -101,6 +101,7 @@ export async function handleSaveApplicationDocument(
       id,
       kind,
       baseUpdatedAt: body.baseUpdatedAt,
+      baseRevision: body.baseRevision,
       fileName,
       sourceOrigin,
       sourceText,
@@ -109,9 +110,8 @@ export async function handleSaveApplicationDocument(
       remove: req.method === "DELETE"
     });
     sendJson(res, 200, {
-      ...(result.artifacts ? { artifacts: result.artifacts } : { removed: true }),
-      application: result.application,
-      applications: result.applications
+      ...result,
+      ...(!result.artifacts ? { removed: true } : {})
     });
   } catch (error) {
     if (workspaceGateHandled(error, res)) return;

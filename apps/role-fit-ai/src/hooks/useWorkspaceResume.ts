@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import type { ResumeData } from "@typeset/engine/lib/resumeData.ts";
 import { DOC_STYLE_DEFAULTS, toDocumentStyle, type DocumentStyle } from "@typeset/engine/lib/documentStyle.ts";
-import { parseResumeFile, serializeResumeFile } from "@typeset/engine/lib/resumeFile.ts";
+import { parseResumeFile } from "@typeset/engine/lib/resumeFile.ts";
 import type { DocStyleControls } from "@typeset/editor/hooks/useDocStyle.ts";
 import type { ConfirmOptions } from "./useDialog";
 import type { SeedOptions } from "./useResumeEditor";
@@ -133,7 +133,7 @@ type UseWorkspaceResumeArgs = {
   // transition this hook cannot see — restoring a tracked application — seeds
   // the editor directly; every workspace path below reports its own origin.
   setResumeOrigin: (origin: ResumeOrigin) => void;
-  editedResume: ResumeData;
+  resumeSource: string;
   docStyle: DocStyleControls;
 };
 
@@ -156,7 +156,7 @@ export function useWorkspaceResume({
   markResumeDocumentSaved,
   getSeedRevision,
   setResumeOrigin,
-  editedResume,
+  resumeSource,
   docStyle
 }: UseWorkspaceResumeArgs) {
   const [workspacePath, setWorkspacePath] = useState("");
@@ -623,7 +623,7 @@ export function useWorkspaceResume({
   }
 
   async function saveCurrentAsBaseResume(targetFileName?: string) {
-    if (isWorkspaceBootstrapping) return;
+    if (isWorkspaceBootstrapping || !resumeSource) return;
     const currentStrictName = /^[A-Za-z0-9][A-Za-z0-9_-]*\.resume$/i.test(fileName)
       ? fileName.replace(/\.resume$/i, ".resume")
       : "";
@@ -633,9 +633,7 @@ export function useWorkspaceResume({
       ownsRecovery: replacementGuard.ownsRecoveryNow(),
       seedRevision: getSeedRevision()
     };
-    const text = serializeResumeFile(editedResume, docStyle.style);
-
-    await saveBaseResume({ fileName: targetName, text }, sent);
+    await saveBaseResume({ fileName: targetName, text: resumeSource }, sent);
   }
 
   async function loadBaseResumeVersion(

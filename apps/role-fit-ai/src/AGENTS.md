@@ -50,6 +50,8 @@ owns the RoleFit React host and its integration with shared Typeset packages.
 
 - Derive view state from the owning hook/domain value; avoid synchronized
   mirrors in App and components.
+- Prepare loads eagerly. Keep other tabs and Settings split, warm them on
+  navigation intent, and place the caret or focus when the surface mounts.
 - Keep pure logic in `lib/` or `resume/`, with deterministic evals when durable.
 - Use focused adapters instead of broad barrels or product-wide context.
 - When a shared package seam changes, verify Typeset as well as RoleFit.

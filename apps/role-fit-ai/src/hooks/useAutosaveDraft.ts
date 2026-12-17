@@ -1,7 +1,4 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { ResumeData } from "@typeset/engine/lib/resumeData.ts";
-import type { DocStyle } from "@typeset/engine/lib/documentStyle.ts";
-import { serializeResumeFile } from "@typeset/engine/lib/resumeFile.ts";
 import type { StageAiUsage } from "../lib/aiUsage";
 import type { ResumeOrigin } from "../lib/resumeOrigin.ts";
 import {
@@ -30,8 +27,8 @@ export function recoverAutosaveDraft(): AutosavedDraft | null {
 }
 
 type UseAutosaveDraftArgs = {
-  editedResume: ResumeData | null;
-  docStyle: DocStyle;
+  resumeSource: string;
+  saveBlocked?: boolean;
   dirty: boolean;
   resumeOrigin: ResumeOrigin;
   // A short label for the current job target (role + company) — stored as
@@ -39,34 +36,32 @@ type UseAutosaveDraftArgs = {
   jobLabel: string;
   // Current per-stage AI usage + raw pre-analysis JD text, saved ALONGSIDE the
   // resume draft (not a separate trigger — the effect still only fires off
-  // dirty/editedResume changes, so these just ride along with whichever
+  // dirty/resumeSource changes, so these just ride along with whichever
   // resume-edit write already happens).
   pipelineAiUsage?: Record<string, StageAiUsage>;
   jobRawText?: string;
-  // Lazy getter (not a value) so the caller can supply it regardless of hook
-  // declaration order; invoked only inside the debounced write.
+  // Only read inside the debounced write.
   getJobKeyHash?: () => string;
 };
 
 // The 1200 ms debounce balances recovery latency against write frequency.
 export type { DraftAutosaveState };
 
-export function useAutosaveDraft({ editedResume, docStyle, dirty, resumeOrigin, jobLabel, pipelineAiUsage, jobRawText, getJobKeyHash }: UseAutosaveDraftArgs): DraftAutosaveState {
+export function useAutosaveDraft({ resumeSource, saveBlocked = false, dirty, resumeOrigin, jobLabel, pipelineAiUsage, jobRawText, getJobKeyHash }: UseAutosaveDraftArgs): DraftAutosaveState {
   // Latest usage/raw-text read inside the debounced write without re-triggering
   // the effect (and its debounce reset) on every Job analysis/Polish/check tick —
   // only document/job-label/origin changes should reschedule the write.
   const latestExtras = useRef({ pipelineAiUsage, jobRawText, getJobKeyHash });
   latestExtras.current = { pipelineAiUsage, jobRawText, getJobKeyHash };
   const revision = useMemo(
-    () => ({ editedResume, docStyle, jobLabel, resumeOrigin }),
-    [docStyle, editedResume, jobLabel, resumeOrigin]
+    () => ({ resumeSource, jobLabel, resumeOrigin }),
+    [resumeSource, jobLabel, resumeOrigin]
   );
-  return useDebouncedRecoveryDraft({
-    shouldSave: dirty && editedResume !== null,
+  const state = useDebouncedRecoveryDraft({
+    shouldSave: dirty && Boolean(resumeSource),
     revision,
     save: () => {
-      if (!editedResume) return false;
-      const resumeSource = serializeResumeFile(editedResume, docStyle);
+      if (!resumeSource) return false;
       const {
         pipelineAiUsage: usage,
         jobRawText: rawText,
@@ -83,6 +78,7 @@ export function useAutosaveDraft({ editedResume, docStyle, dirty, resumeOrigin, 
       });
     }
   });
+  return dirty && saveBlocked ? "error" : state;
 }
 
 // beforeunload guard: warn before closing when there are unsaved edits.

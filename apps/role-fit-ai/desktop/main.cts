@@ -169,6 +169,7 @@ let activeWorkspaceDir: string | null = null;
 let workspaceTransferActive = false;
 
 const PROVIDER_INSTALL_GUIDES = Object.freeze({
+  "antigravity-cli": "https://antigravity.google/docs/cli-install",
   "claude-cli": "https://code.claude.com/docs/en/getting-started",
   "codex-cli": "https://developers.openai.com/codex/cli/"
 } as const);
@@ -624,14 +625,25 @@ function apiProviderConnection(
   });
 }
 
-const CLI_PROVIDER_NAMES = Object.freeze({ "claude-cli": "Claude · CLI", "codex-cli": "OpenAI · CLI" } as const);
+const CLI_PROVIDER_NAMES = Object.freeze({
+  "antigravity-cli": "Antigravity · CLI",
+  "claude-cli": "Claude · CLI",
+  "codex-cli": "OpenAI · CLI"
+} as const);
 
 function cliProviderConnection(
   status: RoleFitCliProviderStatus,
   configured: boolean,
   managedServer: boolean
 ): RoleFitProviderConnection {
-  const ready = configured && managedServer && status.installed && status.authState === "signed-in";
+  const setupFlow = status.signInFlow === "managed" ? "managed-login" : "manual-login";
+  // Antigravity 1.1.x has no side-effect-free, non-interactive auth-status
+  // command. Configured + installed makes the manual provider eligible for a
+  // real request while authState stays truthfully unknown until `agy` accepts
+  // or rejects the provider-owned session.
+  const authEligible = status.authState === "signed-in" ||
+    (setupFlow === "manual-login" && status.authState === "unknown");
+  const ready = configured && managedServer && status.installed && authEligible;
   let guidance = status.guidance;
   // Provider names match the browser's; the product name stays for install steps.
   const name = CLI_PROVIDER_NAMES[status.id];
@@ -649,7 +661,7 @@ function cliProviderConnection(
     ready,
     installed: status.installed,
     authState: status.authState,
-    setupFlow: "managed-login",
+    setupFlow,
     guidance
   });
 }
@@ -866,7 +878,7 @@ function providerStatusesMatch(value: unknown): value is readonly RoleFitProvide
       typeof status.ready === "boolean" &&
       (typeof status.installed === "boolean" || status.installed === null) &&
       (status.authState === "signed-in" || status.authState === "signed-out" || status.authState === "unknown" || status.authState === "not-applicable") &&
-      (status.setupFlow === "managed-login" || status.setupFlow === "api-key") &&
+      (status.setupFlow === "managed-login" || status.setupFlow === "manual-login" || status.setupFlow === "api-key") &&
       typeof status.guidance === "string" &&
       Object.keys(status).length === 8;
   });

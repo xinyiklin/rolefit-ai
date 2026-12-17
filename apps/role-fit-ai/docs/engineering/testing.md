@@ -865,8 +865,9 @@ Good server verification covers:
   refused, D103); the 2,000-record
   limit, the validated-snapshot cache (outside, same-size, and invalid edits,
   explicit invalidation, and an outside replace racing a write), `304`
-  refreshes, and sparse PUT responses are covered by
-  `tracker-revision-probes.mjs` and `applications-revision-sync.mjs`. Evals
+  refreshes, sparse PUT responses, queued file writes and stale-revision
+  fallback are covered by `tracker-revision-probes.mjs`,
+  `application-documents-probes.mjs` and `applications-revision-sync.mjs`. Evals
   that read the tracker back after a write invalidate the snapshot first, so
   they still prove a strict round trip through `applications.json`
 - portable workspace backup includes only app-managed resumes and cover letters
@@ -1183,8 +1184,11 @@ Good frontend verification covers:
   shows only What improved, Edits ready, and a withheld line;
   individual cards support Accept/Edit/Discard and still highlight their exact
   editor field, while no evidence/risk/keyword chips return
-- production builds keep `TrackerTab`, `AnalyticsTab`, and
-  `ApplicationModal` in lazy chunks, and opening each surface loads cleanly
+- `resume-export-limits.mjs` exercises render-time serialization at the heading
+  limit, over it, and after correction, including recovery and Apply readiness
+- production builds keep `ResumeTab`, `CoverLetterTab`, `AnswersTab`,
+  `SettingsDialog`, `TrackerTab`, `AnalyticsTab` and `ApplicationModal` in lazy
+  chunks. Verify cold entry, editor caret placement and modal focus on first open
 - components reuse shared CSS classes and tokens from `src/styles/` instead of
   one-off styles
 - AI setup renders every configured stage expanded together with no
@@ -1315,9 +1319,10 @@ and does not own workspace/tracker files. Focused companion probes should cover:
   browser storage;
 - shape-only installed/signed-in/signed-out/unknown CLI status with no executable
   paths, account identifiers, environment values, tokens, stdout, or stderr;
-- a CLI is request-eligible only when installed, added, and signed in; a
-  vault that still lists the removed `antigravity-cli` keeps its API keys and
-  other providers, while any other unknown id is corruption;
+- managed-login CLIs (`claude-cli`, `codex-cli`) are request-eligible only when
+  installed, added, and signed in, while `antigravity-cli` uses `manual-login`
+  (`Ready to verify`, `authState: "unknown"`) once installed and added (D108);
+  any unknown provider id in the vault is corruption;
 - fake-binary cases for absent, malformed, timed-out, and oversized status
   output, plus fixed external-terminal sign-in argv, the install/sign-in-guide
   URL opening, sanitized child environments, and redacted failures;

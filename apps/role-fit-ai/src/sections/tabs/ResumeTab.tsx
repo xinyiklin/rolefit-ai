@@ -43,6 +43,7 @@ type ResumeTabProps = {
   contentRedoSequence: number | null;
   dirty: boolean;
   draftAutosaveState: DraftAutosaveState;
+  saveProblem: string;
   // JD lifestyle/logistical conditions for the pre-apply advisory (not fit).
   result: PolishedResume | null;
   docStyle: DocStyleControls;
@@ -99,6 +100,7 @@ export function ResumeTab({
   contentRedoSequence,
   dirty,
   draftAutosaveState,
+  saveProblem,
   result,
   docStyle,
   formattingToolbar,
@@ -228,6 +230,7 @@ export function ResumeTab({
         {formattingToolbar}
       </header>
 
+      {saveProblem ? <div className="pipeline-alert" role="alert">{saveProblem}</div> : null}
       <DocumentWorkbench
         pageWidthPx={DOC_PAGE_WIDTH_PX * docStyle.style.zoom}
         layoutRef={layoutScrollerRef}

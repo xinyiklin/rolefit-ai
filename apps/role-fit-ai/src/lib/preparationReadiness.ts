@@ -2,6 +2,7 @@ export type PreparationReadinessInput = Readonly<{
   jobPrepared: boolean;
   includeResume: boolean;
   resumeReady: boolean;
+  resumeSaveProblem?: string;
   includeCoverLetter: boolean;
   coverLetterReady: boolean;
   isPreparing: boolean;
@@ -39,12 +40,13 @@ export function getPreparationReadiness({
   jobPrepared,
   includeResume,
   resumeReady,
+  resumeSaveProblem,
   includeCoverLetter,
   coverLetterReady,
   isPreparing
 }: PreparationReadinessInput): PreparationReadiness {
   const preparationReady = !isPreparing;
-  const resumeSatisfied = !includeResume || resumeReady;
+  const resumeSatisfied = !includeResume || (resumeReady && !resumeSaveProblem);
   const coverSatisfied = !includeCoverLetter || coverLetterReady;
   const canApply =
     jobPrepared && resumeSatisfied && coverSatisfied && preparationReady;
@@ -55,8 +57,10 @@ export function getPreparationReadiness({
     ? "Wait for preparation to finish."
     : !jobPrepared
       ? "Prepare a job before applying."
-      : includeResume && !resumeReady
-        ? "Choose a ready resume or turn off Include."
+      : !resumeSatisfied
+        ? resumeReady && resumeSaveProblem
+          ? "Fix the resume file or turn off Include."
+          : "Choose a ready resume or turn off Include."
         : includeCoverLetter && !coverLetterReady
           ? "Choose a ready cover letter or turn off Include."
           : "";
@@ -76,12 +80,12 @@ export function getPreparationReadiness({
         key: "resume",
         label: "Resume",
         ready: resumeSatisfied,
-        status: !includeResume ? "excluded" : resumeReady ? "ready" : "blocked",
+        status: !includeResume ? "excluded" : resumeSatisfied ? "ready" : "blocked",
         detail: !includeResume
           ? "Not included in this Apply."
-          : resumeReady
+          : resumeSatisfied
             ? "Included and ready."
-            : "Choose or create a resume."
+            : (resumeReady && resumeSaveProblem) || "Choose or create a resume."
       },
       cover: {
         key: "cover",

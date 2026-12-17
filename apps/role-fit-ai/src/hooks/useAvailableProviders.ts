@@ -35,6 +35,7 @@ export type ProviderReadiness = Readonly<{
 type ProviderSnapshot = Omit<AvailableProvidersState, "refresh" | "ensureProvider">;
 
 const PROVIDER_ORDER = Object.freeze([
+  "antigravity-cli",
   "claude-cli",
   "codex-cli",
   "openai",
@@ -44,6 +45,7 @@ const PROVIDER_INDEX = new Map<AiProviderValue, number>(
   PROVIDER_ORDER.map((id, index) => [id, index])
 );
 const PROVIDER_KIND: Readonly<Record<AiProviderValue, "cli" | "api">> = Object.freeze({
+  "antigravity-cli": "cli",
   "claude-cli": "cli",
   "codex-cli": "cli",
   openai: "api",

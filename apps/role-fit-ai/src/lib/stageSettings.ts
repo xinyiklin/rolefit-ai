@@ -7,27 +7,28 @@ import type { PersistedSettings } from "./settings.ts";
 
 export type ProviderPlanId = "hybrid" | "claude" | "openai";
 
-// One vendor/model/effort per stage. Plans are stored on the CLI providers; the
-// vendor's transport (CLI or API) is chosen separately. Hybrid is the
-// benchmarked default; see docs/engineering/benchmarks.md for each plan's evidence.
+// One vendor/model/effort per stage. Plans default Claude stages to Antigravity
+// CLI (`agy`, serving Claude Sonnet/Opus) and OpenAI stages to Codex CLI; each
+// vendor's transport (Antigravity, CLI, or API) is chosen separately. Hybrid is
+// the benchmarked default; see docs/engineering/benchmarks.md for each plan's evidence.
 export const PROVIDER_PLANS: Readonly<Record<ProviderPlanId, Readonly<Record<StageId, StageConfig>>>> = {
   hybrid: {
-    "job-analysis": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-    "fit-assessment": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "job-analysis": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "fit-assessment": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
     "resume-polish": { provider: "codex-cli", selectedModel: "gpt-6.2-sol", cliReasoningEffort: "medium" },
     "cover-polish": { provider: "codex-cli", selectedModel: "gpt-6.2-sol", cliReasoningEffort: "medium" },
-    "application-answers": { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
-    "application-review": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-    "resume-import": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
+    "application-answers": { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+    "application-review": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "resume-import": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
   },
   claude: {
-    "job-analysis": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-    "fit-assessment": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-    "resume-polish": { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
-    "cover-polish": { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
-    "application-answers": { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
-    "application-review": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-    "resume-import": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
+    "job-analysis": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "fit-assessment": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "resume-polish": { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+    "cover-polish": { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+    "application-answers": { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+    "application-review": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+    "resume-import": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
   },
   openai: {
     "job-analysis": { provider: "codex-cli", selectedModel: "gpt-6.2-sol", cliReasoningEffort: "low" },

@@ -754,7 +754,7 @@ export function PrepareTab({
             <PreparedMaterialCard
               id="prepare-resume"
               title="Resume"
-              state={resumeState}
+              state={resumeReady && readiness.checks.resume.status === "blocked" ? "Fix resume file" : resumeState}
               included={includeResume}
               onIncludedChange={onIncludeResumeChange}
               variantLabel="Resume variant"

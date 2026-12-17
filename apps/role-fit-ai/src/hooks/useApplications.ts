@@ -10,6 +10,7 @@ import {
   applyApplicationWriteResponse,
   type ApplicationMutation
 } from "../lib/applicationMutation";
+import type { ApplicationFileMutationResult } from "../lib/applicationDocumentRequests";
 import type { ApplicationDocumentArtifacts } from "../../shared/applicationDocumentContract.ts";
 import type { FitAssessmentSnapshot } from "../../shared/fitAssessmentContract.ts";
 import {
@@ -1050,7 +1051,33 @@ export function useApplications() {
     return request;
   }, []);
 
+  const getTrackerRevision = useCallback(() => confirmedRevision.current, []);
+  const syncFileWrite = useCallback(async (
+    baseRevision: string | null,
+    result: ApplicationFileMutationResult
+  ) => {
+    const previous = confirmedApplications.current;
+    // Never overwrite optimistic work or race a GET started before this commit.
+    if (result.ok && result.revision && baseRevision && confirmedRevision.current === baseRevision
+      && !refreshInFlight.current && applicationsRef.current === previous
+      && previous.some((row) => row.id === result.application.id)) {
+      const next = applyApplicationWriteResponse(previous, {
+        applications: [canonicalizeApplicationAiUsage(result.application)],
+        order: previous.map((row) => row.id)
+      });
+      confirmedRevision.current = result.revision;
+      confirmedApplications.current = next;
+      applicationsRef.current = next;
+      setApplications(next);
+      return;
+    }
+    if (refreshInFlight.current) await refreshInFlight.current;
+    await refresh();
+  }, [refresh]);
+
   return {
+    getTrackerRevision,
+    syncFileWrite,
     applications,
     isLoading,
     hasLoadedApplications,

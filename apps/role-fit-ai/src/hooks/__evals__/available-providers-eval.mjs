@@ -31,16 +31,19 @@ const managed = parseProviderConnectionsPayload({
   companionManaged: true,
   providers: [
     provider("openai", "api", true, "not-applicable"),
+    provider("antigravity-cli", "cli", true, "unknown", "Antigravity CLI is installed. Run `agy` in a terminal to sign in with Google if you have not already."),
     provider("claude-cli", "cli", false, "signed-out"),
     provider("codex-cli", "cli", true, "signed-in", "Codex CLI is connected through its local CLI session.")
   ]
 });
-assert.deepEqual(managed.providers.map(({ id }) => id), ["claude-cli", "codex-cli", "openai"]);
-assert.equal(managed.providers[0].ready, false);
-assert.equal(managed.providers[1].ready, true);
-assert.equal(managed.providers[1].authState, "signed-in");
-assert.equal(managed.providers[1].guidance, "Codex CLI is connected through its local CLI session.");
+assert.deepEqual(managed.providers.map(({ id }) => id), ["antigravity-cli", "claude-cli", "codex-cli", "openai"]);
+assert.equal(managed.providers[0].ready, true);
+assert.equal(managed.providers[0].authState, "unknown");
+assert.equal(managed.providers[1].ready, false);
 assert.equal(managed.providers[2].ready, true);
+assert.equal(managed.providers[2].authState, "signed-in");
+assert.equal(managed.providers[2].guidance, "Codex CLI is connected through its local CLI session.");
+assert.equal(managed.providers[3].ready, true);
 
 assert.deepEqual(providerReadiness({
   status: "loading",
@@ -85,9 +88,6 @@ const reject = (payload) => assert.throws(
 );
 reject({ ...managed, schemaVersion: 2 });
 reject({ ...managed, extra: true });
-reject({ schemaVersion: 1, companionManaged: true, providers: [
-  provider("antigravity-cli", "cli", true, "unknown")
-] });
 reject({ schemaVersion: 1, companionManaged: false, providers: [managed.providers[0]] });
 reject({ schemaVersion: 1, companionManaged: true, providers: [
   provider("claude-cli", "cli", true, "signed-in"),

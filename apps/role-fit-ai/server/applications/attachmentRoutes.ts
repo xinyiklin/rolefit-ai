@@ -24,11 +24,13 @@ import {
 import { ApplicationsStorageError } from "./schema.ts";
 import {
   readApplications,
+  readApplicationsSnapshot,
   withApplicationsLock,
-  writeApplications
+  writeApplicationsSnapshot
 } from "./storage.ts";
 import {
   applicationAttachmentsDir,
+  fileWriteResponse,
   assertApplicationAcceptsDocuments,
   nextApplicationRevision,
   readOptionalApplicationFile,
@@ -82,7 +84,7 @@ export async function handleUploadApplicationAttachment(
     assertAttachmentBytes(safe.extension, bytes);
 
     const result = await withApplicationsLock(async () => {
-      const tracked = await readApplications(workspaceDir);
+      const { applications: tracked, revision } = await readApplicationsSnapshot(workspaceDir);
       const current = requireApplicationRevision(
         tracked,
         id,
@@ -137,16 +139,13 @@ export async function handleUploadApplicationAttachment(
       );
       try {
         await writeApplicationFile(dir, fileName, bytes);
-        const applications = await writeApplications(
+        const saved = await writeApplicationsSnapshot(
           workspaceDir,
           nextApplications
         );
         return {
           attachment,
-          application: applications.find(
-            (application) => application.id === id
-          ),
-          applications
+          ...fileWriteResponse(id, body.baseRevision, revision, saved)
         };
       } catch (error) {
         await restoreApplicationFile(
@@ -221,7 +220,7 @@ export async function handleApplicationAttachmentFile(
         await readBody(req, 20_000)
       ) as Record<string, unknown>;
       const result = await withApplicationsLock(async () => {
-        const tracked = await readApplications(workspaceDir);
+        const { applications: tracked, revision } = await readApplicationsSnapshot(workspaceDir);
         const current = requireApplicationRevision(
           tracked,
           id,
@@ -241,17 +240,14 @@ export async function handleApplicationAttachmentFile(
         );
         try {
           await rm(filePath, { force: true });
-          const applications = await writeApplications(
+          const saved = await writeApplicationsSnapshot(
             workspaceDir,
             nextApplications
           );
           return {
             fileName: safe.fileName,
             deleted: true,
-            application: applications.find(
-              (application) => application.id === id
-            ),
-            applications
+            ...fileWriteResponse(id, body.baseRevision, revision, saved)
           };
         } catch (error) {
           await restoreApplicationFile(

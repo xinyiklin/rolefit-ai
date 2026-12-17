@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { providerFor, providerLabel, providerOption, vendorLabels, type AiTransport, type AiVendor } from "../../config/aiOptions";
+import { providerFor, providerLabel, providerOption, transportLabels, vendorLabels, vendorTransports, type AiTransport, type AiVendor } from "../../config/aiOptions";
 import { AI_STAGE_IDS } from "../../config/aiStages";
 import { currentPlan, vendorTransport, type StagesChange } from "../../lib/providerPlans";
 import { PROVIDER_PLANS, type ProviderPlanId } from "../../lib/stageSettings";
@@ -13,7 +13,6 @@ const PLAN_CHOICES: readonly { id: ProviderPlanId; label: string }[] = [
   { id: "openai", label: "OpenAI only" }
 ];
 const VENDORS: readonly AiVendor[] = ["claude", "openai"];
-const TRANSPORTS: readonly AiTransport[] = ["cli", "api"];
 
 function planVendors(plan: ProviderPlanId): AiVendor[] {
   return [...new Set(AI_STAGE_IDS.map((stage) => providerOption(PROVIDER_PLANS[plan][stage].provider)!.vendor))];
@@ -35,7 +34,7 @@ export function ProviderPlanControls({ stages, providers, availabilityStatus, on
     stages: JSON.stringify(next)
   }));
   const noteText = note.stages === JSON.stringify(stages) ? note.text : "";
-  const vendorAdded = (vendor: AiVendor) => TRANSPORTS.some((transport) => added.has(providerFor(vendor, transport)));
+  const vendorAdded = (vendor: AiVendor) => vendorTransports[vendor].some((transport) => added.has(providerFor(vendor, transport)));
 
   const planBlocker = (choice: ProviderPlanId): string => {
     if (loading) return "Checking providers…";
@@ -79,11 +78,12 @@ export function ProviderPlanControls({ stages, providers, availabilityStatus, on
       </div>
       {VENDORS.map((vendor) => {
         const state = vendorTransport(stages, vendor);
+        const transports = vendorTransports[vendor];
         return (
           <div className="settings-plan__row" key={vendor}>
             <span className="settings-plan__label" id={`${id}-${vendor}`}>{vendorLabels[vendor]}</span>
             <div className="settings-segment" role="group" aria-labelledby={`${id}-${vendor}`} aria-describedby={state === "mixed" ? `${id}-${vendor}-state` : undefined}>
-              {TRANSPORTS.map((transport) => {
+              {transports.map((transport) => {
                 const blocker = transportBlocker(vendor, transport);
                 return (
                   <button
@@ -96,13 +96,13 @@ export function ProviderPlanControls({ stages, providers, availabilityStatus, on
                     title={blocker || undefined}
                     onClick={() => { if (!blocker) report(onSwitchTransport(vendor, transport)); }}
                   >
-                    {transport.toUpperCase()}
+                    {transportLabels[transport]}
                   </button>
                 );
               })}
             </div>
             {state === "mixed" ? <span className="settings-plan__state" id={`${id}-${vendor}-state`}>Mixed</span> : null}
-            {TRANSPORTS.map((transport) => {
+            {transports.map((transport) => {
               const blocker = transportBlocker(vendor, transport);
               return blocker ? <span key={transport} className="sr-only" id={`${id}-${vendor}-${transport}`}>{blocker}</span> : null;
             })}

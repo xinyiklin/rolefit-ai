@@ -24,7 +24,7 @@ import { persistApplicationDocument } from "../documentService.ts";
 import { handleSaveApplications } from "../trackerRoutes.ts";
 import { MAX_ATTACHMENTS_PER_APPLICATION, attachmentStorageName, safeAttachmentFileName } from "../documents.ts";
 import { isManagedWorkspaceBackupPath } from "../../../src/lib/workspaceBackupContract.ts";
-import { invalidateApplicationsSnapshot, readApplications as readCachedApplications, writeApplications } from "../storage.ts";
+import { readApplicationsSnapshot, invalidateApplicationsSnapshot, readApplications as readCachedApplications, writeApplications } from "../storage.ts";
 import {
   COVER_LETTER_STYLE_DEFAULTS,
   serializeCoverLetterFile
@@ -377,7 +377,7 @@ try {
           remove: false
         },
         {
-          writeApplications: async () => {
+          writeApplicationsSnapshot: async () => {
             assert.equal(
               await exists(join(dirOf(id), "resume.resume")),
               false,
@@ -430,7 +430,7 @@ try {
           remove: false
         },
         {
-          writeApplications: async () => {
+          writeApplicationsSnapshot: async () => {
             assert.equal(
               await exists(join(dirOf(id), "resume.pdf")),
               false,
@@ -484,7 +484,7 @@ try {
           remove: true
         },
         {
-          writeApplications: async () => {
+          writeApplicationsSnapshot: async () => {
             assert.equal(
               await exists(join(dirOf(id), "cover.cover")),
               false,
@@ -860,6 +860,35 @@ try {
       "a lone higher variant is still found for its re-upload"
     );
   }
+
+  // A file save can advance only the exact snapshot the tab already holds.
+  await writeTrackedApplications(["first", "second"]);
+  const before = await readApplicationsSnapshot(workspaceDir);
+  const saved = new FakeResponse();
+  await handleSaveApplicationDocument(jsonRequest("POST", {
+    baseRevision: before.revision, baseUpdatedAt: before.applications[0].updatedAt,
+    sourceText: resumeSource, fileName: "example.resume"
+  }), saved, "first", "resume", workspaceDir);
+  assert.equal(saved.status, 200);
+  const after = await readApplicationsSnapshot(workspaceDir);
+  assert.equal(saved.json.revision, after.revision);
+  assert.notEqual(after.revision, before.revision);
+  assert.deepEqual(saved.json.application, JSON.parse(JSON.stringify(after.applications[0])));
+  assert.ok(!("applications" in saved.json), "a current tab needs only its changed row");
+
+  const stale = new FakeResponse();
+  await handleUploadApplicationAttachment(jsonRequest("POST", {
+    baseRevision: before.revision, baseUpdatedAt: after.applications[1].updatedAt,
+    fileName: "other.pdf", dataBase64: b64(pdfBytes)
+  }), stale, "second", workspaceDir);
+  assert.equal(stale.status, 200);
+  assert.equal(stale.json.revision, null, "a change to another row forces a fresh read");
+  assert.ok(!("applications" in stale.json));
+  const conflict = new FakeResponse();
+  await handleSaveApplicationDocument(jsonRequest("DELETE", {
+    baseRevision: after.revision, baseUpdatedAt: before.applications[0].updatedAt
+  }), conflict, "first", "resume", workspaceDir);
+  assert.equal(conflict.status, 409, "a stale row still cannot overwrite a document");
 
   console.log("application document + attachment probes: PASS");
 } finally {

@@ -177,7 +177,7 @@ import { SessionsMenu } from "./sections/SessionsRail";
 import { DocumentOpenMenu } from "./sections/document/DocumentOpenMenu";
 import { DocumentSaveMenu } from "./sections/document/DocumentSaveMenu";
 import { StudioPane } from "./sections/StudioPane";
-import { SettingsDialog, type SettingsSection } from "./sections/SettingsDialog";
+import type { SettingsSection } from "./sections/SettingsDialog";
 import type { ProfileNoteFocus } from "./sections/settings/ProfileNotes.tsx";
 import { appendProfileBlock, profileNotesScope } from "./lib/profileNotes.ts";
 import { RESUME_SOURCE_WARNING } from "./lib/sourceConcernNotices.ts";
@@ -190,11 +190,7 @@ import {
   type PreparedSourceReplacementChoice
 } from "./sections/PreparedSourceReplacementDialog";
 import { ResumePrintLayer } from "@typeset/editor/sections/ResumePrintLayer.tsx";
-import { ResumeTab } from "./sections/tabs/ResumeTab";
 import { PrepareTab } from "./sections/tabs/PrepareTab";
-import { CoverLetterTab } from "./sections/tabs/CoverLetterTab";
-import { AnswersTab } from "./sections/tabs/AnswersTab";
-import { AnswerModelPicker } from "./sections/tabs/answers/AnswerModelPicker";
 import type { ApplicationAnswerRevision } from "../shared/applicationAnswersContract.ts";
 import type { TrackerView } from "./sections/tabs/TrackerTab";
 import type { OutputTab, OutputTabDescriptor } from "./sections/shared";
@@ -218,17 +214,24 @@ const ApplicationModal = lazy(() =>
 // Named importers so the rail can warm a split chunk before the tab is
 // selected. The specifier stays a literal in each function — the bundler
 // resolves these statically, and calling one twice reuses the same promise.
+const importResumeTab = () => import("./sections/tabs/ResumeTab");
+const importCoverLetterTab = () => import("./sections/tabs/CoverLetterTab");
+const importAnswersTab = () => import("./sections/tabs/AnswersTab");
+const importSettingsDialog = () => import("./sections/SettingsDialog");
 const importTrackerTab = () => import("./sections/tabs/TrackerTab");
 const importAnalyticsTab = () => import("./sections/tabs/AnalyticsTab");
 
+const ResumeTab = lazy(() => importResumeTab().then((module) => ({ default: module.ResumeTab })));
+const CoverLetterTab = lazy(() => importCoverLetterTab().then((module) => ({ default: module.CoverLetterTab })));
+const AnswersTab = lazy(() => importAnswersTab().then((module) => ({ default: module.AnswersTab })));
+const SettingsDialog = lazy(() => importSettingsDialog().then((module) => ({ default: module.SettingsDialog })));
 const TrackerTab = lazy(() => importTrackerTab().then((module) => ({ default: module.TrackerTab })));
 const AnalyticsTab = lazy(() => importAnalyticsTab().then((module) => ({ default: module.AnalyticsTab })));
 
-// Applications and Analytics are the only code-split tabs, so they are the only
-// ones whose first visit pays a chunk fetch. Warming them on hover/focus (and
-// once at idle, which also covers touch and keyboard-only navigation) removes
-// that cost without moving them back into the main bundle.
 const TAB_PREFETCH: Partial<Record<OutputTab, () => Promise<unknown>>> = {
+  resume: importResumeTab,
+  cover: importCoverLetterTab,
+  materials: importAnswersTab,
   applications: importTrackerTab,
   analytics: importAnalyticsTab
 };
@@ -239,12 +242,18 @@ function prefetchOutputTab(tab: OutputTab): void {
   void TAB_PREFETCH[tab]?.().catch(() => undefined);
 }
 
-function ApplicationModalLoading({
+function prefetchSettings(): void {
+  void importSettingsDialog().catch(() => undefined);
+}
+
+function ModalLoading({
+  label,
   onClose,
   returnFocusRef
 }: {
+  label: string;
   onClose: () => void;
-  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  returnFocusRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -264,13 +273,13 @@ function ApplicationModalLoading({
         className="application-modal__panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Application details"
+        aria-label={label}
         aria-busy="true"
         tabIndex={-1}
         onKeyDown={handleKeyDown}
       >
         <p className="pipeline-note" role="status" aria-live="polite">
-          Loading application…
+          Loading {label}…
         </p>
         <button ref={closeRef} type="button" className="secondary-button is-compact" onClick={onClose}>
           Cancel
@@ -644,35 +653,32 @@ function App() {
     };
   }, [documentPreview?.url]);
 
-  // Warm the code-split tab chunks once the boot work has quieted down, so a
-  // first visit to Applications or Analytics does not start with a fetch. Idle
-  // only: never in competition with the initial render or the workspace load.
+  // Warm the code-split tab and Settings chunks once the boot work has quieted
+  // down, so a first visit (including touch, arrow-key nav, or Prepare jumps)
+  // does not start with a cold fetch. Idle only: never in competition with
+  // initial render or workspace load.
   useEffect(() => {
+    const warm = () => {
+      for (const tab of ["resume", "cover", "materials", "applications", "analytics"] as const) {
+        prefetchOutputTab(tab);
+      }
+      prefetchSettings();
+    };
     if (typeof window.requestIdleCallback !== "function") {
-      const timer = window.setTimeout(() => {
-        prefetchOutputTab("applications");
-        prefetchOutputTab("analytics");
-      }, 2_000);
+      const timer = window.setTimeout(warm, 2_000);
       return () => window.clearTimeout(timer);
     }
-    const handle = window.requestIdleCallback(
-      () => {
-        prefetchOutputTab("applications");
-        prefetchOutputTab("analytics");
-      },
-      { timeout: 5_000 }
-    );
+    const handle = window.requestIdleCallback(warm, { timeout: 5_000 });
     return () => window.cancelIdleCallback(handle);
   }, []);
   // Open state and page are kept apart so the gear reopens the last page used in
   // this tab; targeted entry points (provider setup, add evidence) pick theirs.
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsEntry, setSettingsEntry] = useState<"settings" | "evidence" | null>(null);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("background");
   const [appearance, setAppearance] = useAppearance();
   const sidebar = useStudioRail();
   const [profileNoteFocus, setProfileNoteFocus] = useState<ProfileNoteFocus | null>(null);
-  // Ref for the Profile Background textarea inside Settings — focused after the
-  // dialog is opened by handleAddProfileEvidence so the user can type immediately.
+  // The dialog focuses this field on mount, including after a cold chunk load.
   const profileBackgroundTextareaRef = useRef<HTMLTextAreaElement>(null);
   // Hidden file inputs the resume Open menu's "Choose a file" and "Import PDF"
   // rows click.
@@ -1073,22 +1079,6 @@ function App() {
     return parts.join(" · ");
   }, [jobDescription, jobTracking]);
 
-  // Debounced autosave to localStorage whenever the editor has unsaved edits.
-  // getJobKeyHash is a lazy closure: duplicateGuard is declared later in this
-  // component and is only read inside the debounced write, after mount.
-  const draftAutosaveState = useAutosaveDraft({
-    editedResume,
-    docStyle: docStyle.style,
-    dirty: resumeDocumentDirty,
-    resumeOrigin,
-    jobLabel: _autosaveJobLabel,
-    pipelineAiUsage,
-    jobRawText,
-    getJobKeyHash: () => duplicateGuard.currentJobKeyHash()
-  });
-
-  // The letter's equivalent: its unsaved edits are kept in their own recoverable
-  // draft rather than only warning that the document is unsaved.
   const coverDraftAutosaveState = useCoverLetterAutosaveDraft({
     payload: coverLetterEditor.draftPayload,
     documentTitle: coverLetterEditor.documentTitle,
@@ -1120,6 +1110,8 @@ function App() {
     markPostingRecordsUnrelated,
     mergeApplications,
     dismissDuplicateGroup,
+    getTrackerRevision,
+    syncFileWrite,
     refresh: refreshApplications
   } = useApplications();
   const autoGhosting = useAutoGhosting({
@@ -1155,6 +1147,8 @@ function App() {
   );
 
   const applicationFiles = useApplicationFiles({
+    getTrackerRevision,
+    syncFileWrite,
     getApplication,
     refreshApplications
   });
@@ -1386,6 +1380,7 @@ function App() {
     handleDownloadResume,
     resumeDownloadName,
     getResumeArtifacts,
+    resumeSaveProblem,
     applicationSourceText: currentResumeSource
   } = useResumeExport({
     editedResume,
@@ -1400,6 +1395,17 @@ function App() {
     resumeText,
     docStyle: docStyle.style,
     setExportStatus
+  });
+
+  const draftAutosaveState = useAutosaveDraft({
+    resumeSource: currentResumeSource,
+    saveBlocked: Boolean(resumeSaveProblem),
+    dirty: resumeDocumentDirty,
+    resumeOrigin,
+    jobLabel: _autosaveJobLabel,
+    pipelineAiUsage,
+    jobRawText,
+    getJobKeyHash: () => duplicateGuard.currentJobKeyHash()
   });
 
   // Workspace state must be available before Job intake reads the current
@@ -1445,7 +1451,7 @@ function App() {
     markResumeDocumentSaved,
     getSeedRevision: getResumeSeedRevision,
     setResumeOrigin,
-    editedResume,
+    resumeSource: currentResumeSource,
     docStyle
   });
 
@@ -2056,6 +2062,7 @@ function App() {
     jobPrepared,
     includeResume: materialSelection.resume,
     resumeReady,
+    resumeSaveProblem,
     includeCoverLetter: materialSelection.coverLetter,
     coverLetterReady,
     isPreparing: applicationPreparationActive
@@ -2218,13 +2225,13 @@ function App() {
       setProfileNoteFocus({ line: appended.start, nonce: Date.now() });
     }
     setSettingsSection("background");
-    setSettingsOpen(true);
-    // Without an open resume the Background is only its raw field: focus it
-    // one frame later, beating the dialog's own initial focus on the close button.
-    window.requestAnimationFrame(() => {
-      profileBackgroundTextareaRef.current?.focus();
-    });
+    setSettingsEntry("evidence");
     setPolishStatus(`Added an evidence prompt for "${keyword}". Fill it in, then Polish again.`);
+  }
+
+  function closeSettings() {
+    setSettingsEntry(null);
+    setProfileNoteFocus(null);
   }
 
   // Settings' reset is destructive to preferences (providers, guidance, and the
@@ -2987,8 +2994,10 @@ function App() {
                 type="button"
                 className="studio-settings-trigger"
                 aria-haspopup="dialog"
-                aria-expanded={settingsOpen}
-                onClick={() => setSettingsOpen((open) => !open)}
+                aria-expanded={Boolean(settingsEntry)}
+                onPointerEnter={prefetchSettings}
+                onFocus={prefetchSettings}
+                onClick={() => (settingsEntry ? closeSettings() : setSettingsEntry("settings"))}
                 title="Settings"
               >
                 <span className="studio-settings-trigger__icon" aria-hidden="true">
@@ -3018,8 +3027,18 @@ function App() {
             <PrepareTab
               finalReview={<ApplicationReview review={finalReview}
                 providerLabel={`${stages["application-review"].provider} · ${stages["application-review"].selectedModel}`}
-                onSettings={() => { setSettingsSection("models"); setSettingsOpen(true); }}
-                onOpenDocument={(document) => { setActiveOutputTab(document === "resume" ? "resume" : "cover"); requestAnimationFrame(() => (document === "resume" ? typesetEditorRef : coverLetterEditorRef).current?.focusDocumentStart()); }}
+                onSettings={() => { setSettingsSection("models"); setSettingsEntry("settings"); }}
+                onOpenDocument={(document) => {
+                  // A null initial caret places the cursor when the editor actually mounts.
+                  if (document === "resume") {
+                    resumeCaretRef.current = null;
+                    resumeScrollTopRef.current = 0;
+                  } else {
+                    coverLetterCaretRef.current = null;
+                    coverLetterScrollTopRef.current = 0;
+                  }
+                  setActiveOutputTab(document === "resume" ? "resume" : "cover");
+                }}
                 pendingProposals={Boolean(resumeProposalDecisions.outstanding || coverLetterProposal)}
                 disabled={isApplying || jobPreparationActive || isManuallySelectingResumeVariant || isResolvingPreparedResume || coverLetterSelectionPending}
               />}
@@ -3141,6 +3160,7 @@ function App() {
               contentRedoSequence={resumeRedoSequence}
               dirty={resumeDocumentDirty}
               draftAutosaveState={draftAutosaveState}
+              saveProblem={resumeSaveProblem}
               result={result}
               docStyle={docStyle}
               formattingToolbar={
@@ -3330,6 +3350,7 @@ function App() {
                 existingVariantNames: baseResumeOptions.map((option) => option.fileName),
                 variantFileName: resumeVariantFileName,
                 saving: isSavingBaseResume,
+                saveBlocked: Boolean(resumeSaveProblem),
                 onSave: (variantFileName) => void saveCurrentAsBaseResume(variantFileName),
                 onDiscard: () => void resumeImport.discard(),
                 onDismissRefusal: resumeImport.dismissRefusal,
@@ -3477,7 +3498,7 @@ function App() {
                       description: baseResumeName
                         ? "The version it replaces goes to history."
                         : "Opens automatically next time.",
-                      disabled: isWorkspaceBootstrapping || isSavingBaseResume,
+                      disabled: isWorkspaceBootstrapping || isSavingBaseResume || Boolean(resumeSaveProblem),
                       onSelect: () => saveCurrentAsBaseResume()
                     }}
                     variant={{
@@ -3486,16 +3507,18 @@ function App() {
                       placeholder: "e.g. Full stack",
                       fileNameFor: resumeVariantFileName,
                       existingNames: baseResumeOptions.map((option) => option.fileName),
-                      disabled: isWorkspaceBootstrapping || isSavingBaseResume,
+                      disabled: isWorkspaceBootstrapping || isSavingBaseResume || Boolean(resumeSaveProblem),
                       onSave: (fileName) => saveCurrentAsBaseResume(fileName)
                     }}
-                    applicationSync={resumeApplicationSync}
+                    applicationSync={resumeSaveProblem && !resumeApplicationSync.disabled
+                      ? { ...resumeApplicationSync, disabled: true, description: "Fix the resume before saving." }
+                      : resumeApplicationSync}
                     actions={[
                       {
                         key: "resume",
                         icon: <Download size={15} aria-hidden="true" />,
                         title: "Download .resume",
-                        disabled: false,
+                        disabled: Boolean(resumeSaveProblem),
                         onSelect: () => void handleDownloadResume()
                       },
                       {
@@ -3621,17 +3644,15 @@ function App() {
               resumeLabel={baseResumeName || documentTitle}
               hasProfile={Boolean(candidateContext.trim())}
               hasOriginalPosting={Boolean(jobRawText.trim())}
-              modelPicker={
-                <AnswerModelPicker
-                  config={stages["application-answers"]}
-                  providers={providerAvailability.providers}
-                  availabilityStatus={providerAvailability.status}
-                  availabilityMessage={providerAvailability.message}
-                  onRefreshProviders={providerAvailability.refresh}
-                  onChange={(patch) => updateStage("application-answers", patch)}
-                  onProviderChange={(provider) => changeStageProvider("application-answers", provider)}
-                />
-              }
+              modelPicker={{
+                config: stages["application-answers"],
+                providers: providerAvailability.providers,
+                availabilityStatus: providerAvailability.status,
+                availabilityMessage: providerAvailability.message,
+                onRefreshProviders: providerAvailability.refresh,
+                onChange: (patch) => updateStage("application-answers", patch),
+                onProviderChange: (provider) => changeStageProvider("application-answers", provider)
+              }}
             /> : null}
           </div>
 
@@ -3679,87 +3700,87 @@ function App() {
         activity={applyActivity}
       />
 
-      {settingsOpen ? (
-        <SettingsDialog
-          section={settingsSection}
-          onSectionChange={(next) => {
-            setSettingsSection(next);
-            // A spent request must not reselect its note when Background mounts again.
-            setProfileNoteFocus(null);
-          }}
-          onClose={() => {
-            setSettingsOpen(false);
-            setProfileNoteFocus(null);
-          }}
-          stages={stages}
-          onStageChange={updateStage}
-          onStageProviderChange={changeStageProvider}
-          onCopyStage={copyStage}
-          onApplyPlan={applyPlan}
-          onSwitchTransport={switchTransport}
-          providers={providerAvailability.providers}
-          availabilityStatus={providerAvailability.status}
-          availabilityMessage={providerAvailability.message}
-          onRefreshProviders={providerAvailability.refresh}
-          fitAssessmentAuto={fitAssessmentAuto}
-          onFitAssessmentAutoChange={setFitAssessmentAuto}
-          resumePolishAuto={resumePolishAuto}
-          onResumePolishAutoChange={setResumePolishAuto}
-          resumePolishAutoThreshold={resumePolishAutoThreshold}
-          onResumePolishAutoThresholdChange={setResumePolishAutoThreshold}
-          coverPolishAuto={coverPolishAuto}
-          onCoverPolishAutoChange={setCoverPolishAuto}
-          coverPolishAutoThreshold={coverPolishAutoThreshold}
-          onCoverPolishAutoThresholdChange={setCoverPolishAutoThreshold}
-          ghostedAfterDays={ghostedAfterDays}
-          onGhostedAfterDaysChange={setGhostedAfterDays}
-          autoMarkGhosted={autoMarkGhosted}
-          onAutoMarkGhostedChange={setAutoMarkGhosted}
-          resumeVariants={isWorkspaceBootstrapping ? null : baseResumeOptions}
-          coverLetterVariants={coverLetterEditor.isWorkspaceBootstrapping ? null : coverLetterEditor.coverLetterOptions}
-          excludedResumeVariants={excludedResumeVariants}
-          excludedCoverLetterVariants={excludedCoverLetterVariants}
-          onVariantEligibilityChange={setVariantEligibility}
-          citizenshipStatus={citizenshipStatus}
-          onCitizenshipChange={setCitizenshipStatus}
-          legallyAuthorizedToWork={legallyAuthorizedToWork}
-          onLegallyAuthorizedChange={setLegallyAuthorizedToWork}
-          requiresSponsorship={requiresSponsorship}
-          onRequiresSponsorshipChange={setRequiresSponsorship}
-          educationLevel={educationLevel}
-          onEducationLevelChange={setEducationLevel}
-          major={major}
-          onMajorChange={setMajor}
-          gpa={gpa}
-          onGpaChange={setGpa}
-          availabilityNotice={availabilityNotice}
-          onAvailabilityNoticeChange={setAvailabilityNotice}
-          availabilityDate={availabilityDate}
-          onAvailabilityDateChange={setAvailabilityDate}
-          workspacePreferencesStatus={workspacePreferencesStatus}
-          boldBulletKeywords={boldBulletKeywords}
-          onBoldBulletKeywordsChange={setBoldBulletKeywords}
-          resumePolishReview={resumePolishReview}
-          onResumePolishReviewChange={setResumePolishReview}
-          profileBackground={profileBackground}
-          onProfileBackgroundChange={setProfileBackground}
-          profileBackgroundRef={profileBackgroundTextareaRef}
-          profileResume={resumeReady ? editedResume : null}
-          profileNoteFocus={profileNoteFocus}
-          customInstructions={customInstructions}
-          onCustomInstructionsChange={setCustomInstructions}
-          stageCustomInstructions={stageCustomInstructions}
-          onStageCustomInstructionChange={setStageCustomInstruction}
-          appearance={appearance}
-          onAppearanceChange={setAppearance}
-          onReset={handleResetSettings}
-        />
+      {settingsEntry ? (
+        <Suspense fallback={<ModalLoading label="Settings" onClose={closeSettings} />}>
+          <SettingsDialog
+            section={settingsSection}
+            onSectionChange={(next) => {
+              setSettingsSection(next);
+              // A spent request must not reselect its note when Background mounts again.
+              setProfileNoteFocus(null);
+            }}
+            onClose={closeSettings}
+            stages={stages}
+            onStageChange={updateStage}
+            onStageProviderChange={changeStageProvider}
+            onCopyStage={copyStage}
+            onApplyPlan={applyPlan}
+            onSwitchTransport={switchTransport}
+            providers={providerAvailability.providers}
+            availabilityStatus={providerAvailability.status}
+            availabilityMessage={providerAvailability.message}
+            onRefreshProviders={providerAvailability.refresh}
+            fitAssessmentAuto={fitAssessmentAuto}
+            onFitAssessmentAutoChange={setFitAssessmentAuto}
+            resumePolishAuto={resumePolishAuto}
+            onResumePolishAutoChange={setResumePolishAuto}
+            resumePolishAutoThreshold={resumePolishAutoThreshold}
+            onResumePolishAutoThresholdChange={setResumePolishAutoThreshold}
+            coverPolishAuto={coverPolishAuto}
+            onCoverPolishAutoChange={setCoverPolishAuto}
+            coverPolishAutoThreshold={coverPolishAutoThreshold}
+            onCoverPolishAutoThresholdChange={setCoverPolishAutoThreshold}
+            ghostedAfterDays={ghostedAfterDays}
+            onGhostedAfterDaysChange={setGhostedAfterDays}
+            autoMarkGhosted={autoMarkGhosted}
+            onAutoMarkGhostedChange={setAutoMarkGhosted}
+            resumeVariants={isWorkspaceBootstrapping ? null : baseResumeOptions}
+            coverLetterVariants={coverLetterEditor.isWorkspaceBootstrapping ? null : coverLetterEditor.coverLetterOptions}
+            excludedResumeVariants={excludedResumeVariants}
+            excludedCoverLetterVariants={excludedCoverLetterVariants}
+            onVariantEligibilityChange={setVariantEligibility}
+            citizenshipStatus={citizenshipStatus}
+            onCitizenshipChange={setCitizenshipStatus}
+            legallyAuthorizedToWork={legallyAuthorizedToWork}
+            onLegallyAuthorizedChange={setLegallyAuthorizedToWork}
+            requiresSponsorship={requiresSponsorship}
+            onRequiresSponsorshipChange={setRequiresSponsorship}
+            educationLevel={educationLevel}
+            onEducationLevelChange={setEducationLevel}
+            major={major}
+            onMajorChange={setMajor}
+            gpa={gpa}
+            onGpaChange={setGpa}
+            availabilityNotice={availabilityNotice}
+            onAvailabilityNoticeChange={setAvailabilityNotice}
+            availabilityDate={availabilityDate}
+            onAvailabilityDateChange={setAvailabilityDate}
+            workspacePreferencesStatus={workspacePreferencesStatus}
+            boldBulletKeywords={boldBulletKeywords}
+            onBoldBulletKeywordsChange={setBoldBulletKeywords}
+            resumePolishReview={resumePolishReview}
+            onResumePolishReviewChange={setResumePolishReview}
+            profileBackground={profileBackground}
+            onProfileBackgroundChange={setProfileBackground}
+            profileBackgroundRef={settingsEntry === "evidence" && !resumeReady ? profileBackgroundTextareaRef : undefined}
+            profileResume={resumeReady ? editedResume : null}
+            profileNoteFocus={profileNoteFocus}
+            customInstructions={customInstructions}
+            onCustomInstructionsChange={setCustomInstructions}
+            stageCustomInstructions={stageCustomInstructions}
+            onStageCustomInstructionChange={setStageCustomInstruction}
+            appearance={appearance}
+            onAppearanceChange={setAppearance}
+            onReset={handleResetSettings}
+          />
+        </Suspense>
       ) : null}
 
       {isApplicationModalOpen ? (
         <Suspense
           fallback={(
-            <ApplicationModalLoading
+            <ModalLoading
+              label="Application details"
               onClose={closeApplicationModal}
               returnFocusRef={primaryActionRef}
             />

@@ -52,7 +52,7 @@ CORS or turn the hosted product/download page into a client of the local server.
 
 - The browser is the only RoleFit product UI. Electron must not load the React
   renderer or become a second tracker/editor/workspace host. Its compact local
-  `file:` page is the setup surface for the closed catalog of two CLIs and two
+  `file:` page is the setup surface for the closed catalog of three CLIs and two
   API providers.
 - The existing local `/api/*` surface is same-origin and unauthenticated. The
   Host/Origin guard covers it and every other non-extension request, app files
@@ -94,9 +94,12 @@ CORS or turn the hosted product/download page into a client of the local server.
   CLI config locations, but strip native API/token/service-account credentials
   and Electron/Node injection variables so a subscription-CLI request cannot
   silently fall through to browser- or server-managed API credentials.
-- A CLI provider is request-eligible only when the companion's status probe
-  reports it installed and signed in; installation alone is never presented as
-  sign-in.
+- Managed-login CLI providers (`claude-cli`, `codex-cli`) are request-eligible
+  only when the companion's status probe reports them installed and signed in;
+  installation alone is never presented as sign-in. Antigravity CLI
+  (`antigravity-cli`, `agy`, D108) has no side-effect-free local auth-status
+  command, so it uses `manual-login` (`Ready to verify`, `authState: "unknown"`)
+  once installed and added, while `agy` itself enforces Google sign-in on request.
 - Browser-extension origins and inbox claim tokens are a separate trust domain.
   Never route extension requests through companion IPC or treat a claim token
   as authentication for CLI status/sign-in actions.
@@ -128,8 +131,8 @@ owns:
   (`mcp/aiTools.ts`, D102). MCP builds each stage's request with the browser's
   own `src/lib` builders and the saved Settings, and adds no prompt, grounding,
   or sanitizer of its own
-- `/api/resume-polish` AI provider routing — subscription CLIs (Claude Code
-  and Codex CLI) shelled out to local subprocesses,
+- `/api/resume-polish` AI provider routing — subscription CLIs (Antigravity CLI,
+  Claude Code, and Codex CLI) shelled out to local subprocesses,
   plus the native OpenAI and Anthropic APIs. Normal Resume Polish sends
   `mode: "resume-proposal"` and performs one provider operation. An optional
   boolean `reviewEdits` (sent only when Settings > Guidance > Review edits
@@ -528,9 +531,11 @@ modules under `server/ai/` so no single file carries the whole pipeline:
   trailing-comma repair). `errors.ts` — `UserSafeAiError` and the config-error
   → 400 mapping. CLI failures are classified in `ai-cli/index.ts` into fixed,
   user-safe messages: sign-in (401), rate or usage limit (429), Claude overload
-  (503) and an unavailable Codex model (400). Claude is read from its JSON
-  envelope status and text plus stderr; Codex only from error-marked lines after
-  its echoed prompt is removed, so posting text cannot decide the class.
+  (503), unavailable model/effort or Windows multi-line script refusal (400),
+  oversized argv launch refusal (413), and timeout (504). Antigravity and Claude
+  are read from their JSON envelope status/error plus stderr (falling back to
+  raw stdout only when no envelope parsed); Codex only from error-marked lines
+  after its echoed prompt is removed, so posting text cannot decide the class.
   Provider text never reaches the client. Resume import and
   Final review report a provider timeout as a timeout, not a settings problem.
 
@@ -591,18 +596,18 @@ review runs inside it). Its prompt
 
 Browser requests contain provider, model, and
 reasoning settings but no API credentials. If a request omits provider fields
-(standalone/headless API use), the server defaults to the **Claude Code CLI**
-(`claude-cli`) — an account-backed CLI path rather than a separately configured
-hosted API key (`getDefaultProvider()` in `server/ai/providers.ts`). Setting
-`AI_PROVIDER` supplies that headless fallback. A non-empty, unrecognized
+(standalone/headless API use), the server defaults to the **Antigravity CLI**
+(`antigravity-cli`, D108) — an account-backed CLI path rather than a separately
+configured hosted API key (`getDefaultProvider()` in `server/ai/providers.ts`).
+Setting `AI_PROVIDER` supplies that headless fallback. A non-empty, unrecognized
 `AI_PROVIDER` is a fail-fast configuration error; it does not silently select
 OpenAI. When OpenAI is selected explicitly, its model comes from
-`OPENAI_MODEL` (`gpt-6.2-sol` default). The other account-backed CLI (Codex
-CLI) is a similar path for its vendor. Both avoid a separate metered API key in
-RoleFit, but access and usage limits remain governed by the installed CLI and
-signed-in provider account. This default is a standalone/headless request
-fallback, not permission for the browser to show or select an unconfigured
-provider.
+`OPENAI_MODEL` (`gpt-6.2-sol` default). The other account-backed CLIs (Claude
+Code and Codex CLI) are similar paths for their vendors. All three avoid a
+separate metered API key in RoleFit, but access and usage limits remain governed
+by the installed CLI and signed-in provider account. This default is a
+standalone/headless request fallback, not permission for the browser to show or
+select an unconfigured provider.
 
 ### Default switch — 2026-11-18
 
@@ -761,16 +766,18 @@ Sources: [Codex availability and retirements](https://learn.chatgpt.com/docs/mod
 
 Per-provider rules:
 
-- **Subscription CLIs** (Claude Code `claude-cli` and Codex CLI `codex-cli`)
-  shell out to local subprocesses via `server/ai-cli/` using the CLI's
-  existing account auth. RoleFit needs no API key for these paths; provider
-  entitlements and usage limits still apply. Both keep prompt text out of argv
-  (`server/ai-cli/AGENTS.md`). The Antigravity CLI (`antigravity-cli`, `agy`)
-  was removed (D080): it could pass prompts only in argv, so private
-  resume/job text appeared in local process listings and was capped by the
-  command-line limit. Its saved stage selections repair to the stage default
-  before strict validation, and model names no longer accept the spaces and
-  parentheses of its old display names.
+- **Subscription CLIs** (Antigravity CLI `antigravity-cli`, Claude Code
+  `claude-cli`, and Codex CLI `codex-cli`) shell out to local subprocesses via
+  `server/ai-cli/` using each CLI's existing account auth. RoleFit needs no API
+  key for these paths; provider entitlements and usage limits still apply.
+  Claude Code and Codex keep prompt text out of argv (`server/ai-cli/AGENTS.md`).
+  Antigravity CLI (`agy` 1.1.11, restored in D108) runs in an isolated temp
+  directory with `--disable-slash-commands --output-format json --print-timeout 4m0s --model <id> --effort <level> --print=<prompt>`,
+  offering Claude Opus 5.5 and Claude Sonnet 5.5 (Low–High, default Claude CLI
+  transport in Hybrid/Claude plans), Gemini 4 Neon and Gemini 4 Hydrogen
+  (Low–Extra high), and Gemini 4 Carbon (Low–High). Because `agy` passes the
+  prompt in argv, `runCli`'s launch guards protect against command-line limits
+  and model ids remain strict slugs (no spaces or parentheses).
 - **API effort parity (2026-10-18).** A vendor's API offers the same models and
   effort scale as its CLI (`shared/cliReasoning.ts`), and every API request
   carries the stage's effort (a headless API request without one takes
@@ -806,11 +813,11 @@ Per-provider rules:
   an explicit standalone/headless fallback, not companion-managed storage.
 - Default provider: `AI_PROVIDER`.
 - Provider-specific model overrides: `OPENAI_MODEL`, `ANTHROPIC_MODEL`,
-  `CLAUDE_CLI_MODEL`, and `CODEX_CLI_MODEL`.
+  `ANTIGRAVITY_CLI_MODEL`, `CLAUDE_CLI_MODEL`, and `CODEX_CLI_MODEL`.
   `AI_MODEL` remains an explicit model override for the headless/default path.
-- The only known provider ids are `claude-cli`, `codex-cli`, `openai`, and
-  `anthropic`. Removed ids, including `antigravity-cli`, fail closed even if
-  an old tab or `AI_PROVIDER` submits one; saved settings drop it first.
+- The known provider ids are `antigravity-cli`, `claude-cli`, `codex-cli`,
+  `openai`, and `anthropic`. Unknown ids fail closed even if an old tab or
+  `AI_PROVIDER` submits one.
 
 The AI must:
 
@@ -1086,7 +1093,11 @@ In the response:
   restore, and names each validated state with an in-memory `revision`: GET
   answers `304` to `If-None-Match` for the current revision, and a PUT whose
   `baseRevision` matches gets only its upserted rows plus the id `order`
-  (otherwise the full tracker, which the client adopts as-is like a GET). A
+  (otherwise the full tracker, which the client adopts as-is like a GET).
+  Document and attachment POST/DELETE requests with a string `baseRevision`
+  return the changed row in place. The new revision is null when the base
+  differs or the write cannot be confirmed, so the client refreshes. Older
+  clients omitting that field still receive the full list. A
   write is cached only when stat shows the renamed file as its own (same
   device, inode, size, mtime); otherwise the cache is dropped and the response
   carries no revision. Stat cannot observe a same-size in-place edit within one

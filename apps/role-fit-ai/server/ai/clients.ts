@@ -3,7 +3,7 @@
 // and returns parsed JSON. Single source of truth for outbound AI calls,
 // shared by /api/resume-polish and /api/application-answers.
 
-import { callClaudeCli, callCodexCli } from "../ai-cli/index.ts";
+import { callAntigravityCli, callClaudeCli, callCodexCli } from "../ai-cli/index.ts";
 import { fetchWithTimeout } from "../http.ts";
 import { UserSafeAiError } from "./errors.ts";
 import { parseAiJson } from "./json.ts";
@@ -244,6 +244,7 @@ async function callAnthropicMessages({ apiKey, model, reasoningEffort, systemPro
 }
 
 async function dispatchProvider({ provider, model, reasoningEffort, apiKey, systemPrompt, userPrompt, signal }: ProviderCallArgs, sink?: UsageSink): Promise<unknown> {
+  if (provider === "antigravity-cli") return parseAiJson(await callAntigravityCli({ model, reasoningEffort, systemPrompt, userPrompt, signal }, sink));
   if (provider === "claude-cli") return parseAiJson(await callClaudeCli({ model, reasoningEffort, systemPrompt, userPrompt, signal }, sink));
   if (provider === "codex-cli") return parseAiJson(await callCodexCli({ model, reasoningEffort, systemPrompt, userPrompt, signal }, sink));
   if (provider === "anthropic") return callAnthropicMessages({ apiKey, model, reasoningEffort, systemPrompt, userPrompt, signal }, sink);

@@ -59,7 +59,7 @@ function ResumeHost() {
     resetCoverWorkflow: noop, setFileError, setFileStatus: noop, setPolishStatus: noop,
     resetExportStatuses: noop, setExportStatus: noop, seedResumeData: editor.seedData,
     markResumeDocumentSaved: editor.markSaved, getSeedRevision: editor.getSeedRevision,
-    setResumeOrigin: noop, editedResume: editor.editedResume, docStyle
+    setResumeOrigin: noop, resumeSource: '', docStyle
   });
   const decisions = useResumeProposalDecisions({ result: null, resume: editor.editedResume, actions: editor.actions });
   useEffect(() => {
@@ -79,7 +79,7 @@ function ResumeHost() {
     <ResumeTab documentTitle={title} onDocumentTitleChange={setTitle} resumePolishProviderMessage="" importReview={null}
       editedResume={editor.editedResume} actions={editor.actions} canUndo={editor.canUndo}
       canRedo={editor.canRedo} contentUndoSequence={editor.undoSequence} contentRedoSequence={editor.redoSequence}
-      dirty={editor.dirty} draftAutosaveState="idle" result={null} docStyle={docStyle}
+      dirty={editor.dirty} draftAutosaveState="idle" saveProblem="" result={null} docStyle={docStyle}
       formattingToolbar={<FormattingToolbar docStyle={docStyle}
         onUndo={editor.actions.undo} onRedo={editor.actions.redo}
         canUndo={editor.canUndo} canRedo={editor.canRedo}

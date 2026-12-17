@@ -50,6 +50,9 @@ for provider, prompt, sanitizer, and review work.
   `routeSupport.ts` holds shared revision/rollback path mechanics and the
   restore/newer-workspace route gate; `trackerVersion.ts` owns the file's
   version and its migrations.
+  File writes return the changed row and a usable tracker revision only for
+  a matching `baseRevision` and a confirmed write. A stale tracker gets a null
+  revision so it refreshes. The row's `baseUpdatedAt` check remains mandatory.
   `documentService.ts` owns the strict document file + tracker metadata
   transaction; the focused document, attachment, and tracker route modules own
   only their HTTP workflows. `commitService.ts` owns the atomic agent commit

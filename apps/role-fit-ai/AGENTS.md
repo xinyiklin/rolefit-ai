@@ -58,10 +58,13 @@ unconfirmed feedback, but an invalid mutation target cannot authorize an edit.
 - The browser lists only providers explicitly added through the companion.
   Configured-but-unready providers remain visible with reconnect guidance; a
   missing provider must never trigger a silent fallback to a paid provider.
-- Provider readiness must not overclaim authentication: a CLI provider is
-  request-eligible only when it is installed, added, and its own status probe
-  reports it signed in. Antigravity (`agy`) support was removed (D080); saved
-  Antigravity selections are repaired on read, never treated as corruption.
+- Provider readiness must not overclaim authentication: managed-login CLIs
+  (`claude-cli`, `codex-cli`) are request-eligible only when installed, added,
+  and their own status probe reports them signed in. Antigravity CLI
+  (`antigravity-cli`, `agy`, restored in D108) has no side-effect-free local
+  auth-status command, so it uses `manual-login` (`Ready to verify`,
+  `authState: "unknown"`) once installed and added, while `agy` itself enforces
+  Google sign-in on request.
 - Generation prompts must forbid invented employers, dates, metrics, education,
   tools, experience, and outcomes, and ask for finished text without drafting
   placeholders. Missing facts and questionable output become visible warnings
@@ -181,7 +184,7 @@ RoleFit owns:
   send the browser's request for each stage and save nothing (D102), and
   `render_pdf` renders with the engine and writes only to the agent's named
   path, never inside the workspace (D103).
-- `desktop/`: the compact four-provider manager, encrypted API-key vault,
+- `desktop/`: the compact five-provider manager, encrypted API-key vault,
   provider-owned CLI setup, private owned-server credential bridge, and local
   server lifecycle. It never owns the Drafting Desk or personal workspace.
 - `landing/`: the isolated static product/download site. It may read public
