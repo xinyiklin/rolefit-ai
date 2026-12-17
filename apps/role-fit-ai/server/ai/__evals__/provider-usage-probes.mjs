@@ -3,7 +3,7 @@
 // cache reads and writes included, so configurations compare like for like.
 import assert from "node:assert/strict";
 import { readProviderUsage, recordProviderUsage, totalOnlyUsage } from "../providerUsage.ts";
-import { extractCodexTokensUsed } from "../../ai-cli/index.ts";
+import { extractCodexTokensUsed, readAntigravityUsage } from "../../ai-cli/index.ts";
 
 // OpenAI Responses: input_tokens already includes the cached part.
 assert.deepEqual(readProviderUsage({ input_tokens: 1200, input_tokens_details: { cached_tokens: 1000 }, output_tokens: 80, total_tokens: 1280 }), {
@@ -44,4 +44,23 @@ assert.equal(extractCodexTokensUsed(transcript), 1234);
 assert.equal(extractCodexTokensUsed("codex\n{}\n"), null);
 assert.equal(extractCodexTokensUsed("tokens used\nnot a number\n"), null);
 
-console.log("Provider usage probes passed: one input convention across OpenAI, Anthropic, and Claude Code shapes; Codex footer; retry sums");
+// Antigravity CLI usage: input_tokens excludes cache_read_tokens; invalid/negative fields stay null.
+assert.deepEqual(
+  readAntigravityUsage({ input_tokens: 4_709, cache_read_tokens: 9_206, output_tokens: 1_540, thinking_tokens: 800, total_tokens: 6_249 }),
+  { inputTokens: 13_915, cachedInputTokens: 9_206, cacheCreationInputTokens: null, outputTokens: 1_540, totalTokens: 15_455, costUsd: null },
+  "Antigravity total input includes cache reads and derives consistent totalTokens"
+);
+assert.deepEqual(
+  readAntigravityUsage({ input_tokens: 100, cache_read_tokens: -10, output_tokens: 50 }),
+  { inputTokens: 100, cachedInputTokens: null, cacheCreationInputTokens: null, outputTokens: 50, totalTokens: 150, costUsd: null },
+  "a negative Antigravity cache_read_tokens is dropped rather than subtracted from totalTokens"
+);
+assert.deepEqual(
+  readAntigravityUsage({ input_tokens: -5, output_tokens: 50 }),
+  { inputTokens: null, cachedInputTokens: null, cacheCreationInputTokens: null, outputTokens: 50, totalTokens: null, costUsd: null },
+  "a negative Antigravity input_tokens makes totalTokens unknown rather than subtracting"
+);
+assert.equal(readAntigravityUsage({ input_tokens: NaN, output_tokens: Infinity }), null);
+assert.equal(readAntigravityUsage(null), null);
+
+console.log("Provider usage probes passed: one input convention across OpenAI, Anthropic, Claude Code, and Antigravity shapes; Codex footer; retry sums");

@@ -61,6 +61,7 @@ const channels = Object.freeze({
   connectionStatus: "rolefit:companion:get-connection-status"
 });
 const providerIds = Object.freeze([
+  "antigravity-cli",
   "claude-cli",
   "codex-cli",
   "openai",
@@ -86,6 +87,16 @@ const extensionPairingSettings = Object.freeze({
 });
 const longGuidance = "g".repeat(ROLEFIT_PROVIDER_GUIDANCE_MAX_LENGTH + 20);
 const providerConnections = Object.freeze([
+  Object.freeze({
+    id: "antigravity-cli",
+    kind: "cli",
+    configured: false,
+    ready: false,
+    installed: false,
+    authState: "unknown",
+    setupFlow: "manual-login",
+    guidance: longGuidance
+  }),
   Object.freeze({
     id: "claude-cli",
     kind: "cli",
@@ -490,7 +501,7 @@ assert.deepEqual(
 assert.equal(removedExtensionOrigin, firefoxOrigin);
 const handledConnections = await installedHandlers.get(channels.providers)(requestEvent());
 assert.deepEqual(handledConnections.map(({ id }) => id), providerIds);
-assert.equal(handledConnections.length, 4);
+assert.equal(handledConnections.length, 5);
 assert.equal(handledConnections[0].guidance.length, ROLEFIT_PROVIDER_GUIDANCE_MAX_LENGTH);
 assert.deepEqual(
   Object.keys(handledConnections.find(({ id }) => id === "openai")).sort(),
@@ -535,20 +546,16 @@ assert.equal(
 assert.deepEqual(configuredCli, { provider: "claude-cli", enabled: true });
 const terminalResult = await installedHandlers.get(channels.terminal)(
   requestEvent(),
-  "codex-cli"
+  "antigravity-cli"
 );
-assert.equal(openedTerminalProvider, "codex-cli");
+assert.equal(openedTerminalProvider, "antigravity-cli");
 assert.deepEqual(Object.keys(terminalResult).sort(), ["guidance", "status"]);
 assert.equal(terminalResult.status, "opened");
 assert.equal(terminalResult.guidance.length, ROLEFIT_PROVIDER_GUIDANCE_MAX_LENGTH);
 assert.doesNotMatch(JSON.stringify(terminalResult), /must-not-cross-ipc/);
+await installedHandlers.get(channels.installGuide)(requestEvent(), "antigravity-cli");
+assert.equal(openedInstallGuide, "antigravity-cli");
 await installedHandlers.get(channels.installGuide)(requestEvent(), "codex-cli");
-assert.equal(openedInstallGuide, "codex-cli");
-await assert.rejects(
-  async () => installedHandlers.get(channels.installGuide)(requestEvent(), "antigravity-cli"),
-  /Invalid CLI provider id/,
-  "the removed Antigravity provider has no install guide"
-);
 assert.equal(openedInstallGuide, "codex-cli");
 await installedHandlers.get(channels.extensionDirectory)(requestEvent());
 assert.equal(extensionDirectoryOpens, 1);
@@ -1232,6 +1239,16 @@ assert.match(
   companionRendererSource,
   /record\.authState === "signed-in"[\s\S]*label: "Signed in"/,
   "an already authenticated CLI is shown as signed in even when a reused server is not companion-managed"
+);
+assert.match(
+  companionRendererSource,
+  /record\.setupFlow === "manual-login" && record\.authState === "unknown"[\s\S]*label: "Ready to verify"[\s\S]*record\.setupFlow === "manual-login" && record\.installed && record\.authState === "unknown"[\s\S]*label: "Installed"/,
+  "manual-login CLIs with unknown auth state show Ready to verify when ready and Installed on a reused server"
+);
+assert.match(
+  companionRendererSource,
+  /if \(record\.setupFlow === "manual-login" && record\.authState === "unknown"\)[\s\S]*"Sign in",\s*"terminal-sign-in",\s*provider\.id,\s*"provider-card__text-action"/,
+  "manual-login CLIs keep Sign in as a secondary terminal action rather than escalating to a primary sign-in CTA"
 );
 assert.doesNotMatch(
   companionRendererSource,

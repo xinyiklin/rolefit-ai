@@ -7,7 +7,7 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { callCodexCli, classifyClaudeFailure, classifyCodexFailure, runCli } from "../index.ts";
+import { callCodexCli, classifyAntigravityFailure, classifyClaudeFailure, classifyCodexFailure, runCli } from "../index.ts";
 import { UserSafeAiError } from "../../ai/errors.ts";
 
 const isWindows = process.platform === "win32";
@@ -41,6 +41,70 @@ assert.equal(
 assert.equal(classifyClaudeFailure(claudeEnvelope({ api_error_status: 401, result: "Unauthorized" })).status, 401, "auth stays auth");
 assert.equal(classifyClaudeFailure("", { timedOut: true, message: "claude timed out" }).status, 504, "timeout stays timeout");
 assert.equal(classifyClaudeFailure(claudeEnvelope({ result: "synthetic failure" })).status, 500, "an unknown failure stays generic");
+
+// ----- Antigravity CLI -----
+
+const agyEnvelope = (fields) => JSON.stringify({ status: "ERROR", response: "", ...fields });
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: `print timeout: context deadline expired ${PRIVATE_DIAGNOSTIC}` })).status,
+  504,
+  "Antigravity internal timeout / deadline expired maps to 504, never 401 or 500"
+);
+assert.equal(
+  classifyAntigravityFailure(
+    agyEnvelope({ response: "401(k) login rate limit quota", error: "" }),
+    { timedOut: true, message: "agy timed out after 240s." }
+  ).status,
+  504,
+  "Node timeout wins over any resume text in partial stdout"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ response: "Built 401(k) login rate limit service", error: "synthetic error" })).status,
+  500,
+  "non-error response content in an Antigravity JSON envelope never hijacks failure classification"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: `Request failed: 401 Unauthorized ${PRIVATE_DIAGNOSTIC}` })).status,
+  401,
+  "Antigravity auth failure maps to 401"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: { code: 401, message: `Unauthorized ${PRIVATE_DIAGNOSTIC}` } })).status,
+  401,
+  "Antigravity structured object error maps to 401 without collapsing to [object Object]"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: "token has expired" })).status,
+  401,
+  "Antigravity expired token maps to 401"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: "cache expired during lookup" })).status,
+  500,
+  "generic non-auth 'expired' wording stays 500"
+);
+assert.equal(
+  classifyAntigravityFailure(agyEnvelope({ error: `RESOURCE_EXHAUSTED quota exceeded 429 ${PRIVATE_DIAGNOSTIC}` })).status,
+  429,
+  "Antigravity quota exhaustion maps to 429"
+);
+assert.equal(
+  classifyAntigravityFailure('error: invalid model selection (--model "bad" --effort "low")').status,
+  400,
+  "Antigravity non-JSON invalid model output maps to 400"
+);
+assert.equal(
+  classifyAntigravityFailure('error: 401 Unauthorized\n{"trace":"non-envelope-json"}').status,
+  401,
+  "non-envelope trailing JSON never swallows plain stdout diagnostics"
+);
+for (const sample of [
+  agyEnvelope({ error: `401 Unauthorized ${PRIVATE_DIAGNOSTIC}` }),
+  agyEnvelope({ error: `429 quota ${PRIVATE_DIAGNOSTIC}` }),
+  agyEnvelope({ error: `context deadline exceeded ${PRIVATE_DIAGNOSTIC}` })
+]) {
+  assert.equal(classifyAntigravityFailure(sample).message.includes(PRIVATE_DIAGNOSTIC), false, "no raw Antigravity diagnostics leak");
+}
 
 // ----- Codex (classifier) -----
 

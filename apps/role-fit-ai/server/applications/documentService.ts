@@ -10,11 +10,13 @@ import {
 } from "./documents.ts";
 import {
   readApplications,
+  readApplicationsSnapshot,
   withApplicationsLock,
-  writeApplications
+  writeApplicationsSnapshot
 } from "./storage.ts";
 import {
   applicationDocumentDir,
+  fileWriteResponse,
   assertApplicationAcceptsDocuments,
   nextApplicationRevision,
   readOptionalApplicationFile,
@@ -27,6 +29,7 @@ type PersistApplicationDocumentOptions = {
   id: string;
   kind: ApplicationDocumentKind;
   baseUpdatedAt: unknown;
+  baseRevision: unknown;
   fileName: string;
   sourceOrigin: "editor" | "upload";
   sourceText: string;
@@ -36,11 +39,11 @@ type PersistApplicationDocumentOptions = {
 };
 
 type PersistApplicationDocumentDependencies = {
-  writeApplications: typeof writeApplications;
+  writeApplicationsSnapshot: typeof writeApplicationsSnapshot;
 };
 
 const documentServiceDependencies: PersistApplicationDocumentDependencies = {
-  writeApplications
+  writeApplicationsSnapshot
 };
 
 // The tracker metadata for one stored document slot: a PDF or editable source.
@@ -67,6 +70,7 @@ export async function persistApplicationDocument({
   id,
   kind,
   baseUpdatedAt,
+  baseRevision,
   fileName,
   sourceOrigin,
   sourceText,
@@ -80,7 +84,7 @@ export async function persistApplicationDocument({
   }
   const sourceFileName = `${kind}.${DOCUMENT_SOURCE_EXTENSION[kind]}`;
   return withApplicationsLock(async () => {
-    const existing = await readApplications(workspaceDir);
+    const { applications: existing, revision } = await readApplicationsSnapshot(workspaceDir);
     const current = requireApplicationRevision(existing, id, baseUpdatedAt);
     assertApplicationAcceptsDocuments(current);
     const pdfFileName = `${kind}.pdf`;
@@ -127,16 +131,13 @@ export async function persistApplicationDocument({
           await rm(join(dir, sourceFileName), { force: true });
         }
       }
-      const applications = await dependencies.writeApplications(
+      const saved = await dependencies.writeApplicationsSnapshot(
         workspaceDir,
         nextApplications
       );
       if (remove) await rmdir(dir).catch(() => undefined);
       return {
-        applications,
-        application: applications.find(
-          (application) => application.id === id
-        ),
+        ...fileWriteResponse(id, baseRevision, revision, saved),
         artifacts
       };
     } catch (error) {

@@ -181,10 +181,10 @@ assert.doesNotMatch(blankLoad, /fetch\(|DELETE|removeBaseResume|saveBaseResume\(
 
 const saveCurrent = functionSlice("saveCurrentAsBaseResume", "loadBaseResumeVersion");
 assert.match(saveCurrent, /\|\| "default\.resume"/, "a detached blank document saves through the strict editable format");
-assert.match(saveCurrent, /serializeResumeFile\(editedResume, docStyle\.style\)/, "blank structure and style remain representable on save");
+assert.match(appSource, /} = useWorkspaceResume\(\{[\s\S]*?resumeSource: currentResumeSource,/, "workspace saves use the current validated document");
 const sentCaptured = saveCurrent.indexOf("version: replacementGuard.currentVersion()");
 assert.ok(
-  sentCaptured >= 0 && sentCaptured < saveCurrent.indexOf("serializeResumeFile("),
+  sentCaptured >= 0 && sentCaptured < saveCurrent.indexOf("await saveBaseResume({ fileName: targetName, text: resumeSource }, sent)"),
   "Save records the document version it sends"
 );
 assert.match(saveCurrent, /ownsRecovery: replacementGuard\.ownsRecoveryNow\(\)/, "Save records whether it sent unsaved work or a restored draft");
@@ -281,8 +281,8 @@ assert.match(
 );
 assert.match(
   saveCurrent,
-  /if \(isWorkspaceBootstrapping\) return;/,
-  "workspace save also rejects bootstrap races at the state-owner boundary"
+  /if \(isWorkspaceBootstrapping \|\| !resumeSource\) return;/,
+  "workspace save rejects both bootstrap races and an unrepresentable draft at the state-owner boundary"
 );
 const starterAction = appSource.indexOf('key: "starter"');
 const blankAction = appSource.indexOf('key: "blank"', starterAction);

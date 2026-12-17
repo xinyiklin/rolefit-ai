@@ -60,9 +60,9 @@ function providerState(state, id) {
 assert.equal(isRoleFitApiProviderId("openai"), true);
 assert.equal(isRoleFitApiProviderId("anthropic"), true);
 assert.equal(isRoleFitApiProviderId("claude-cli"), false);
+assert.equal(isRoleFitCliProviderId("antigravity-cli"), true);
 assert.equal(isRoleFitCliProviderId("claude-cli"), true);
 assert.equal(isRoleFitCliProviderId("codex-cli"), true);
-assert.equal(isRoleFitCliProviderId("antigravity-cli"), false);
 assert.equal(isRoleFitCliProviderId("shell"), false);
 assert.equal(isRoleFitProviderId("openai"), true);
 assert.equal(isRoleFitProviderId("shell"), false);
@@ -80,6 +80,7 @@ try {
   assert.deepEqual(empty, {
     schemaVersion: 1,
     providers: [
+      { id: "antigravity-cli", kind: "cli", configured: false },
       { id: "claude-cli", kind: "cli", configured: false },
       { id: "codex-cli", kind: "cli", configured: false },
       { id: "openai", kind: "api", configured: false },
@@ -260,33 +261,33 @@ try {
     ProviderVaultCorruptError
   );
 
-  // A vault written while Antigravity was supported keeps its API keys and other
-  // providers; the retired id is dropped on read and absent after the next write.
-  const retiredRoot = await tempRoot("retired-antigravity");
-  const retiredDirectory = join(retiredRoot, "provider-vault");
-  await mkdir(retiredDirectory, { recursive: true });
-  const retiredStorage = new FakeSafeStorage();
-  const retiredCiphertext = (await retiredStorage.encryptStringAsync("sk-rolefit-retired")).toString("base64");
-  await writeFile(join(retiredDirectory, "providers.json"), JSON.stringify({
+  // A vault with Antigravity enabled keeps it enabled alongside API keys and
+  // other CLI providers across reads and subsequent writes.
+  const agyRoot = await tempRoot("antigravity-roundtrip");
+  const agyDirectory = join(agyRoot, "provider-vault");
+  await mkdir(agyDirectory, { recursive: true });
+  const agyStorage = new FakeSafeStorage();
+  const agyCiphertext = (await agyStorage.encryptStringAsync("sk-rolefit-agy")).toString("base64");
+  await writeFile(join(agyDirectory, "providers.json"), JSON.stringify({
     schemaVersion: 1,
-    apiCredentials: { openai: retiredCiphertext },
+    apiCredentials: { openai: agyCiphertext },
     enabledCliProviders: ["antigravity-cli", "codex-cli"]
   }), "utf8");
-  const retiredVault = createProviderVault({
-    userDataDirectory: retiredRoot,
-    safeStorage: retiredStorage,
+  const agyVault = createProviderVault({
+    userDataDirectory: agyRoot,
+    safeStorage: agyStorage,
     platform: "darwin"
   });
-  const retiredState = await retiredVault.getConfiguredState();
+  const agyState = await agyVault.getConfiguredState();
   assert.deepEqual(
-    retiredState.providers.map(({ id, configured }) => [id, configured]),
-    [["claude-cli", false], ["codex-cli", true], ["openai", true], ["anthropic", false]]
+    agyState.providers.map(({ id, configured }) => [id, configured]),
+    [["antigravity-cli", true], ["claude-cli", false], ["codex-cli", true], ["openai", true], ["anthropic", false]]
   );
-  assert.deepEqual(await retiredVault.decryptApiCredentialSnapshot(), { openai: "sk-rolefit-retired" });
-  await retiredVault.setCliProviderEnabled("claude-cli", true);
+  assert.deepEqual(await agyVault.decryptApiCredentialSnapshot(), { openai: "sk-rolefit-agy" });
+  await agyVault.setCliProviderEnabled("claude-cli", true);
   assert.deepEqual(
-    JSON.parse(await readFile(join(retiredDirectory, "providers.json"), "utf8")).enabledCliProviders,
-    ["claude-cli", "codex-cli"]
+    JSON.parse(await readFile(join(agyDirectory, "providers.json"), "utf8")).enabledCliProviders,
+    ["antigravity-cli", "claude-cli", "codex-cli"]
   );
 
   const unknownCliRoot = await tempRoot("unknown-cli");
@@ -304,7 +305,7 @@ try {
       platform: "darwin"
     }).getConfiguredState(),
     ProviderVaultCorruptError,
-    "an unknown CLI id other than the retired one still fails closed"
+    "an unknown CLI id still fails closed"
   );
 
   assert.throws(

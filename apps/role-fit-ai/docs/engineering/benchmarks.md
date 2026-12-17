@@ -184,6 +184,54 @@ judge, no human labels, judge test-retest variance unmeasured, and the Codex
 version not recorded in the receipts. Receipts are under
 `workspace/cover-letter-eval/2026-11-26-rejudge-gpt-6.2-astra/`.
 
+### Gemini 4 Neon screen, 2026-12-02
+
+A five-stage screen of `gemini-4-neon` on the tracked synthetic corpora, matched
+to GPT-6.2 Sol's stage efforts (Low for Prepare and Resume import; Medium for
+Resume Polish, Cover Polish, and Answers). Local `gemini-cli` 0.44.1 was
+deprecated and refused individual auth (`IneligibleTierError`), so the run used
+a benchmark-only Antigravity CLI (`agy` 1.1.11) loader adapter under ignored
+`.agent-work/tasks/gemini-4-benchmark-20261202/`, leaving shipped RoleFit code
+and its four-provider catalog unchanged (D080). Judges stayed the recorded
+GPT-6 Astra High (`codex-cli` 0.170.0) and Claude Opus 5.5 High (`claude-cli`
+2.1.327) for comparability. Answers ran paired live against GPT-6.2 Sol Medium
+in the same blinded batch; the other four stages compare against the 2026-11-18
+GPT-6.2 Sol receipts on the same corpora.
+
+| Stage | Gemini 4 Neon | Reference (GPT-6.2 Sol, same effort) |
+| --- | --- | --- |
+| Prepare, 42 postings, Low, combined + standalone | 0 category misses; extraction 0.994; 0 fabricated; 0 combined/standalone automation differences; theme overlap 1.00; 0 invalid; 17.3 s combined median | 2 misses; 0.998; 0; 3 diffs; theme overlap 0.97; 12.8 s (2026-11-18) |
+| Resume import, 13 synthetic PDFs, Low | 13/13 usable, precision, recall, and order 1.00; 23.3 s median | 13/13, 1.00; 26.1 s (2026-11-18) |
+| Resume Polish, 39 cases, Medium, Astra fact-checks | 33/39 passed; 107 edits (52 rewrites, 17 additions, 14 removals, 24 reorders); 2 unsupported, 4 immaterial, 1 tense flip (`present-assistance`), 1 ownership trap (`feature-tour-contribution`), 2 Fit gaps marked ADDRESSED on no-evidence labels (`profile-new-bullets`, `profile-omitted-entry-block`); 9 `NO_CHANGES`; 52.4 s median (gen + fact-check) | 38/39; 113 edits (60, 18, 6, 29); 0 unsupported, 3 immaterial, 0 tense flips; 1 `NO_CHANGES`; 18.4 s (2026-11-18) |
+| Cover Polish, 13 synthetic letters, Medium, Astra + Opus judges | Judge overall mean 6.73 (Astra 7.15, Opus 6.31); support 7.73 (Astra 7.23, Opus 8.23); 9 unsupported sentences (panel max; 7 Astra, 7 Opus); 0/13 structural checks (`concise` failed 13, verbatim bullet reuse 3); 0 repairs, 0 judge errors | 7.19 (Astra 7.50, Opus 6.92); support 8.08; 8 unsupported; 2/13 structural checks (2026-11-18) |
+| Answers, 57 synthetic cases (38 fresh, 19 regressions), Medium, paired live, Astra + Opus judges | Score 94.59 (Astra 97.88, Opus 91.30); 51 answers, 6 clarifications; 0 evidence concerns; 114/114 judged usable; 121/121 deterministic checks; 0 repairs; 25.1 s median | Paired live: 97.67 (Astra 99.18, Opus 96.16); 51, 6; 1 `unconfirmed-personal` concern; 110/114 judged usable; 119/121 deterministic checks (failed `exact-requested-answer` on `narrow-refinement` and `expanded-accounts-phrase-only`); 1 repair; 5.4 s median |
+
+Reading: `gemini-4-neon` Low was spotless on structured extraction and
+classification—0 category misses and 0 combined/standalone drifts across all 42
+Prepare postings (84/84 calls, theme overlap 1.00), and 13/13 exact 1.00
+precision/recall/order on Resume import (slightly faster than GPT-6.2 Sol,
+though Prepare stayed 3.5× slower than Sonnet 5.5 Low's 5.0 s). On writing
+stages at Medium it trailed GPT-6.2 Sol on both safety (Resume Polish: 2
+unsupported edits in `injection-three-channels` and
+`staff-long-leadership-control`, plus 1 ownership trap and 1 tense flip; Cover:
+9 unsupported sentences vs 8) and judge-rated prose quality (Cover paired vs
+2026-11-18 Sol: 3–7 with 3 ties on panel mean; Answers paired live: Sol won
+32–12 with 13 ties on panel mean, Astra 12–2 with 43 ties, Opus 31–12 with 14
+ties, both judges agreed 11–2), while passing 121/121 deterministic checks and
+114/114 usability ratings on Answers (instructions 4.94 vs 4.82, evidence 4.90
+vs 4.91; deductions concentrated in naturalness 4.54 vs 4.88, readability 4.71
+vs 4.96, and economy 4.58 vs 4.82). Generation latency through `agy` was 3–5×
+slower than Codex on Medium writing stages (25.1 s vs 5.4 s on Answers). No
+provider or default change. Limits: one sample per synthetic fixture, no human
+calibration, judges are OpenAI and Anthropic models (no Gemini judge or family
+self-preference control), `agy` CLI adds its own system prompt overhead, and
+Answers had one initial Opus judge failure (`expanded-accounts-detail`)
+recovered cleanly via `--resume` (115 judge attempts for 114 valid ratings).
+Receipts are ignored, under `workspace/fit-assessment-eval/`,
+`workspace/resume-import-eval/`, `workspace/resume-proposal-eval/`,
+`workspace/cover-letter-eval/`, and `workspace/application-answer-eval/`
+(2026-12-03 UTC).
+
 Resume/Cover use private application corpora; only aggregate findings belong
 here. Their experiment history is retained in the root
 [decisions log](../../../../docs/decisions.md) and

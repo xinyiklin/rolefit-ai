@@ -29,17 +29,17 @@ export type ResolvedProviderConfig = {
 };
 
 export function getDefaultProvider(): string {
-  // No explicit AI_PROVIDER → default to the zero-per-token-cost Claude CLI
+  // No explicit AI_PROVIDER → default to the zero-per-token-cost Antigravity CLI
   // (subscription-backed). A non-empty typo must fail closed rather than silently
   // selecting paid OpenAI.
   const configured = String(process.env.AI_PROVIDER ?? "").trim();
   if (configured && !isKnownProvider(configured)) {
     throw new UserSafeAiError(
-      `Unknown AI_PROVIDER "${configured.slice(0, 40)}". Set it to a supported provider or remove it to use Claude Code.`,
+      `Unknown AI_PROVIDER "${configured.slice(0, 40)}". Set it to a supported provider or remove it to use Antigravity CLI.`,
       400
     );
   }
-  return normalizeProvider(configured || "claude-cli");
+  return normalizeProvider(configured || "antigravity-cli");
 }
 
 export function getDefaultModel(): string {
@@ -51,6 +51,7 @@ export function providerLabel(provider: string): string {
     {
       openai: "OpenAI · API",
       anthropic: "Claude · API",
+      "antigravity-cli": "Antigravity · CLI",
       "claude-cli": "Claude · CLI",
       "codex-cli": "OpenAI · CLI"
     }[provider] ?? "AI provider"
@@ -62,6 +63,7 @@ export function providerLabel(provider: string): string {
 const KNOWN_PROVIDERS = new Set([
   "openai",
   "anthropic",
+  "antigravity-cli",
   "claude-cli",
   "codex-cli"
 ]);
@@ -78,7 +80,7 @@ function normalizeProvider(provider: unknown): string {
 }
 
 export function isCliProvider(provider: string): boolean {
-  return provider === "claude-cli" || provider === "codex-cli";
+  return provider === "antigravity-cli" || provider === "claude-cli" || provider === "codex-cli";
 }
 
 function normalizeCliReasoningEffort(provider: string, model: string, effort: unknown): string | null {
@@ -98,6 +100,7 @@ function providerDefaultModel(provider: string): string {
     {
       openai: process.env.OPENAI_MODEL ?? "gpt-6.2-sol",
       anthropic: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-5-5",
+      "antigravity-cli": process.env.ANTIGRAVITY_CLI_MODEL ?? "claude-sonnet-5-5",
       "claude-cli": process.env.CLAUDE_CLI_MODEL ?? "claude-sonnet-5-5",
       "codex-cli": process.env.CODEX_CLI_MODEL ?? "gpt-6.2-sol"
     }[provider] ?? process.env.OPENAI_MODEL ?? "gpt-6.2-sol"

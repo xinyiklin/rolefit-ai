@@ -318,7 +318,7 @@ function WorkspaceResumeContractApp() {
     },
     markResumeDocumentSaved: () => undefined,
     getSeedRevision: () => appliedCountRef.current,
-    editedResume: { header: null, sections: [] },
+    resumeSource: STRICT_RESUME_FILE,
     docStyle
   });
 

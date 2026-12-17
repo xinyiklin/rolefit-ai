@@ -11,10 +11,13 @@ import { delimiter, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
+  buildAntigravityCliArgs,
   buildClaudeCliArgs,
   buildCodexCliArgs,
+  callAntigravityCli,
   callClaudeCli,
-  runCli
+  runCli,
+  windowsCliLaunchRefusal
 } from "../index.ts";
 import { UserSafeAiError } from "../../ai/errors.ts";
 
@@ -61,6 +64,56 @@ const codexArgs = buildCodexCliArgs(
   join(codexWorkdir, "last-message.txt")
 );
 assertArgvCarriesNoPrompt(codexArgs, "Codex argv");
+
+const agyArgs = buildAntigravityCliArgs(
+  { model: "claude-sonnet-5-5", reasoningEffort: "high" },
+  "--leading-dash-prompt"
+);
+assert.equal(agyArgs[agyArgs.indexOf("--model") + 1], "claude-sonnet-5-5");
+assert.equal(agyArgs[agyArgs.indexOf("--effort") + 1], "high");
+assert.equal(agyArgs.at(-1), "--print=--leading-dash-prompt", "Antigravity binds --print with = so leading dashes are never parsed as flags");
+
+// ----- Windows cross-spawn 7.1.2+ line-break refusal (every platform) -----
+
+// Mirrors cross-spawn 7.1.2's assertNoLineBreaks throw whenever cmd.exe is used.
+function fakeWindowsParse({ windowsVerbatimArguments, file }) {
+  return (command, args) => {
+    if (windowsVerbatimArguments && args.some((arg) => /[\r\n]/.test(arg))) {
+      throw new TypeError("The command and its arguments cannot contain line breaks when executed through cmd.exe");
+    }
+    return {
+      command: windowsVerbatimArguments ? "cmd.exe" : command,
+      args: windowsVerbatimArguments ? ["/d", "/s", "/c", `${command} ${args.join(" ")}`] : args,
+      file,
+      options: { windowsVerbatimArguments }
+    };
+  };
+}
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: false, file: "C:\\bin\\agy.exe" })),
+  null,
+  "native Windows .exe passes multi-line argv directly"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: "C:\\bin\\agy.cmd" })),
+  "multi-line-script",
+  "resolved .cmd shim classifies multi-line argv before cross-spawn throws TypeError"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=" + "y".repeat(9_000)], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: "C:\\bin\\agy.cmd" })),
+  "too-long",
+  "resolved .cmd shim refuses single-line argv over cmd.exe limit"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: undefined })),
+  "not-installed",
+  "unresolved Windows command with multi-line argv reports not-installed instead of TypeError"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=single"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: undefined })),
+  null,
+  "unresolved Windows command with single-line argv continues to normal spawn/ENOENT"
+);
 
 // ----- Over-long direct launches (every platform) -----
 
@@ -118,6 +171,20 @@ try {
       '  process.stdout.write(`rolefit-fake-cli ${name}`);',
       '  process.exit(0);',
       '}',
+      'if (name === "agy") {',
+      '  const printArg = args.find((arg) => arg.startsWith("--print=")) ?? "";',
+      '  const prompt = printArg.slice("--print=".length);',
+      '  const mode = prompt.includes("ROLEFIT_PROBE_FAIL") ? "fail" : "ok";',
+      '  appendFileSync(join(dirname(fileURLToPath(import.meta.url)), "launches.log"), `${name}\\t${mode}\\t${process.cwd()}\\n`);',
+      '  if (mode === "fail") {',
+      '    process.exitCode = 1;',
+      '    process.stdout.write(JSON.stringify({ status: "ERROR", error: "synthetic failure" }));',
+      '  } else {',
+      '    const report = { args, cwd: process.cwd(), prompt };',
+      '    process.stdout.write(JSON.stringify({ status: "SUCCESS", response: JSON.stringify(report), usage: { input_tokens: 1, output_tokens: 1 } }));',
+      '  }',
+      '  process.exit();',
+      '}',
       'let stdin = "";',
       'for await (const chunk of process.stdin) stdin += chunk;',
       'const fileIndex = args.indexOf("--append-system-prompt-file");',
@@ -143,12 +210,16 @@ try {
     "utf8"
   );
   await installFakeCli("claude");
+  await installFakeCli("agy");
   process.env.PATH = `${root}${delimiter}${originalPath ?? ""}`;
   // A real CLI resolved here would make this a live provider call. Real Claude
   // Code rejects the sentinel flag before any request, so stop unless the fake answers.
   const sentinel = await runCli("claude", ["--rolefit-probe-sentinel"], undefined, { timeoutMs: 10_000 })
     .catch(() => ({ stdout: "" }));
   assert.equal(sentinel.stdout, "rolefit-fake-cli claude", "the fake claude must resolve first on PATH");
+  const agySentinel = await runCli("agy", ["--rolefit-probe-sentinel"], undefined, { timeoutMs: 10_000 })
+    .catch(() => ({ stdout: "" }));
+  assert.equal(agySentinel.stdout, "rolefit-fake-cli agy", "the fake agy must resolve first on PATH");
 
   // Claude Code receives the whole system prompt, every flag after it, and the
   // user prompt on stdin; through a .cmd shim on Windows this is the path that
@@ -197,6 +268,37 @@ try {
   assert(hanging.file, "the stopped call received a system prompt file");
   assert.equal(existsSync(hanging.file), false, "the system prompt file is removed after Stop");
 
+  // Antigravity CLI receives --print=<prompt> in a dedicated temp workdir that
+  // is removed on both success and failure, and maps argv launch refusals into
+  // user-safe 413/400 errors.
+  const agyReport = JSON.parse(await callAntigravityCli({
+    model: "claude-sonnet-5-5",
+    reasoningEffort: "low",
+    systemPrompt: isWindows ? undefined : "Line 1\nLine 2",
+    userPrompt: isWindows ? "Single line user prompt" : "--leading-dash"
+  }));
+  assert.notEqual(agyReport.cwd, process.cwd(), "Antigravity runs in an isolated temp directory");
+  assert.equal(existsSync(agyReport.cwd), false, "the Antigravity temp directory is removed after success");
+  assert.equal(agyReport.args[agyReport.args.indexOf("--model") + 1], "claude-sonnet-5-5");
+  assert.equal(agyReport.args[agyReport.args.indexOf("--effort") + 1], "low");
+
+  await assert.rejects(
+    () => callAntigravityCli({ model: "claude-sonnet-5-5", userPrompt: "ROLEFIT_PROBE_FAIL" }),
+    UserSafeAiError
+  );
+  const failedAgy = await lastLaunch();
+  assert.equal(failedAgy?.name, "agy");
+  assert.equal(failedAgy?.mode, "fail");
+  assert(failedAgy.file, "the failing Antigravity call ran in a temp workdir");
+  assert.equal(existsSync(failedAgy.file), false, "the Antigravity temp directory is removed after failure");
+
+  const agyTooLong = await callAntigravityCli({
+    model: "claude-sonnet-5-5",
+    userPrompt: "x".repeat(4_200_000)
+  }).then(() => null, (error) => error);
+  assert(agyTooLong instanceof UserSafeAiError && agyTooLong.status === 413, "over-long Antigravity argv maps to HTTP 413");
+  assert.equal(agyTooLong.message.includes("xxxx"), false, "the 413 message never leaks prompt text");
+
   if (isWindows) {
     // A multi-line argument through a command script is refused before cmd.exe
     // could truncate it, and the script never runs.
@@ -207,6 +309,16 @@ try {
     );
     assert.equal(multiLine?.launchRefused, "multi-line-script", "multi-line argv never crosses cmd.exe");
 
+    const agyMultiLine = await callAntigravityCli({
+      model: "claude-sonnet-5-5",
+      systemPrompt: "first line",
+      userPrompt: "second line"
+    }).then(() => null, (error) => error);
+    assert(
+      agyMultiLine instanceof UserSafeAiError && agyMultiLine.status === 400,
+      "multi-line Antigravity prompt through a Windows .cmd shim maps to HTTP 400"
+    );
+
     // A single line too long for cmd.exe is refused before launch too.
     const tooLong = await runCli("claude", ["-p", "y".repeat(9_000)], undefined, { timeoutMs: 5_000 }).then(
       () => null,
@@ -214,6 +326,13 @@ try {
     );
     assert.equal(tooLong?.launchRefused, "too-long", "a line over cmd.exe's limit never reaches the script");
     assert.equal((await launches()).length, before, "the refused scripts never ran");
+
+    // An uninstalled command with a multi-line arg still reports not installed.
+    const missingMultiLine = await runCli("rolefit-missing-cli-probe", ["--print=line1\nline2"], undefined, { timeoutMs: 5_000 }).then(
+      () => null,
+      (error) => error
+    );
+    assert.equal(missingMultiLine?.message, "rolefit-missing-cli-probe is not installed or not on PATH.");
   }
 } finally {
   if (originalPath === undefined) delete process.env.PATH;

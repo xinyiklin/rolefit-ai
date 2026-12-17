@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { ArrowUp, BookOpen, FileText, Plus, Square } from "lucide-react";
 import { extractAnswerConstraints } from "../../../shared/applicationAnswersContract.ts";
 import type { ApplicationAnswersController } from "../../hooks/useApplicationAnswers";
 import { NavMenu } from "../NavMenu";
+import { AnswerModelPicker } from "./answers/AnswerModelPicker";
 import { AnswerMessage } from "./answers/AnswerMessage";
 
 const STARTERS = ["Why this company?", "Why this role?", "Describe a relevant project."];
@@ -18,7 +19,7 @@ export type AnswersTabProps = {
   resumeLabel?: string;
   hasProfile?: boolean;
   hasOriginalPosting?: boolean;
-  modelPicker: ReactNode;
+  modelPicker: ComponentProps<typeof AnswerModelPicker> | null;
 };
 
 export function AnswersTab({
@@ -143,7 +144,7 @@ export function AnswersTab({
               }
             }} />
           <div className="answers-composer__footer">
-            {modelPicker}
+            {modelPicker ? <AnswerModelPicker {...modelPicker} /> : null}
             {target ? (
               <div className="answers-mode" role="radiogroup" aria-label="Message type"
                 onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}>

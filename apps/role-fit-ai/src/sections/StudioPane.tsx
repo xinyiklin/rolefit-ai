@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Suspense, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { BarChart3, BriefcaseBusiness, ClipboardList, FileQuestion, FileText, Mail } from "lucide-react";
 import type { OutputTab, OutputTabDescriptor, OutputTabGroup } from "./shared";
 import { TAB_GROUPS } from "./shared";
@@ -167,7 +167,13 @@ export function StudioPane({
           role="tabpanel"
           aria-labelledby={`tab-${activeOutputTab}`}
         >
-          {children}
+          <Suspense fallback={
+            <p className="pipeline-note" role="status">
+              Loading {outputTabs.find((tab) => tab.id === activeOutputTab)?.label}…
+            </p>
+          }>
+            {children}
+          </Suspense>
         </div>
 
         {overlay}

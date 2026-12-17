@@ -11,7 +11,10 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 const bundled = await esbuild.build({
-  entryPoints: [fileURLToPath(new URL("../useApplications.ts", import.meta.url))],
+  stdin: {
+    contents: 'export { useApplications } from "./useApplications.ts"; export { useApplicationFiles } from "./useApplicationFiles.ts";',
+    resolveDir: fileURLToPath(new URL("../", import.meta.url))
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -34,7 +37,7 @@ const bundled = await esbuild.build({
   }]
 });
 
-const { useApplications } = await import(
+const { useApplications, useApplicationFiles } = await import(
   `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`
 );
 
@@ -202,5 +205,45 @@ assert.equal(requests.filter(({ method }) => method === "GET").length, getsBefor
 assert.equal(lastRequest().ifNoneMatch, undefined, "the fallback read is unconditional");
 assert.deepEqual(ids(), serverApps.map(({ id }) => id));
 assert.equal(render().getApplication("c").notes, "fallback");
+
+// Two queued saves use the first commit's row and tracker revisions. No full
+// tracker is read unless a different row changes between preflight and commit.
+const trackerFetch = globalThis.fetch;
+let concurrentEdit = false;
+globalThis.fetch = async (url, init = {}) => {
+  if (url === "/api/applications") return trackerFetch(url, init);
+  const payload = JSON.parse(init.body);
+  requests.push({ method: init.method });
+  const current = serverApps.find((app) => app.id === "a");
+  assert.equal(payload.baseUpdatedAt, current.updatedAt);
+  assert.equal(payload.baseRevision, revision);
+  if (concurrentEdit) {
+    serverApps = serverApps.map((row) => row.id === "b" ? { ...row, notes: "concurrent" } : row);
+    bump();
+  }
+  const matches = payload.baseRevision === revision;
+  bump();
+  const application = { ...current, updatedAt: new Date(Date.UTC(2027, 0, revisionCounter)).toISOString() };
+  serverApps = serverApps.map((row) => row.id === "a" ? application : row);
+  return reply(200, { application, revision: matches ? revision : null, artifacts: {} });
+};
+const tracker = render();
+const files = useApplicationFiles({ ...tracker, refreshApplications: tracker.refresh });
+const unchangedB = tracker.getApplication("b");
+const beforeFiles = requests.length;
+const upload = { fileName: "test.resume", sourceText: "fixture" };
+const results = await Promise.all([
+  files.saveDocument("a", "resume", upload),
+  files.removeDocument("a", "resume")
+]);
+assert.deepEqual(results, [{ ok: true }, { ok: true }]);
+assert.deepEqual(requests.slice(beforeFiles).map((r) => r.method), ["GET", "POST", "GET", "DELETE"]);
+assert.equal(render().getTrackerRevision(), revision);
+assert.equal(render().getApplication("b"), unchangedB);
+concurrentEdit = true;
+assert.equal((await files.saveDocument("a", "resume", upload)).ok, true);
+assert.equal(lastRequest().method, "GET");
+assert.equal(render().getApplication("b").notes, "concurrent");
+assert.equal(render().getTrackerRevision(), revision);
 
 console.log("Applications revision sync passed");

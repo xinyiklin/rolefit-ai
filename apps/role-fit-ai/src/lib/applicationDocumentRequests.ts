@@ -3,7 +3,7 @@
 // "Update application" action, and the Documents tab all go through here, so
 // the resume and the cover letter are stored and served identically.
 
-import type { Application, ApplicationAttachment, DocumentArtifacts } from "../hooks/useApplications";
+import type { Application } from "../hooks/useApplications";
 
 export type ApplicationDocumentKind = "resume" | "cover";
 
@@ -34,9 +34,27 @@ export type DocumentUpload = {
 
 const base = (id: string) => `/api/applications/${encodeURIComponent(id)}`;
 
-export type ApplicationFileMutationResult<T extends object = object> =
-  | ({ ok: true; application: Application; applications: Application[] } & T)
-  | { ok: false; error: string; applications?: Application[] };
+export type ApplicationFileMutationResult =
+  | { ok: true; application: Application; revision: string | null }
+  | { ok: false; error: string };
+
+async function fileMutationResult(
+  response: Response,
+  id: string,
+  failure: string,
+  required?: "artifacts" | "attachment"
+): Promise<ApplicationFileMutationResult> {
+  const data = await response.json();
+  if (!response.ok || data?.application?.id !== id ||
+      typeof data.application.updatedAt !== "string" || (required && !data[required])) {
+    return { ok: false, error: typeof data?.error === "string" ? data.error : failure };
+  }
+  return {
+    ok: true,
+    application: data.application,
+    revision: typeof data.revision === "string" ? data.revision : null
+  };
+}
 
 export function applicationDocumentUrl(
   id: string,
@@ -56,8 +74,9 @@ export async function uploadApplicationDocument(
   kind: ApplicationDocumentKind,
   upload: DocumentUpload,
   baseUpdatedAt: string,
+  baseRevision: string | null,
   sourceOrigin: "editor" | "upload" = "editor"
-): Promise<ApplicationFileMutationResult<{ artifacts: DocumentArtifacts }>> {
+): Promise<ApplicationFileMutationResult> {
   try {
     const res = await fetch(`${base(applicationId)}/documents/${kind}`, {
       method: "POST",
@@ -67,23 +86,11 @@ export async function uploadApplicationDocument(
         sourceText: upload.sourceText ?? undefined,
         fileName: upload.fileName,
         baseUpdatedAt,
+        baseRevision,
         sourceOrigin
       })
     });
-    const data = await res.json();
-    if (!res.ok || !data.artifacts || !data.application || !Array.isArray(data.applications)) {
-      return {
-        ok: false,
-        error: typeof data.error === "string" ? data.error : "That document could not be saved.",
-        ...(Array.isArray(data.applications) ? { applications: data.applications as Application[] } : {})
-      };
-    }
-    return {
-      ok: true,
-      artifacts: data.artifacts as DocumentArtifacts,
-      application: data.application as Application,
-      applications: data.applications as Application[]
-    };
+    return await fileMutationResult(res, applicationId, "That document could not be saved.", "artifacts");
   } catch {
     return { ok: false, error: "The local server did not respond. The document was not changed." };
   }
@@ -92,27 +99,16 @@ export async function uploadApplicationDocument(
 export async function deleteApplicationDocument(
   applicationId: string,
   kind: ApplicationDocumentKind,
-  baseUpdatedAt: string
+  baseUpdatedAt: string,
+  baseRevision: string | null
 ): Promise<ApplicationFileMutationResult> {
   try {
     const res = await fetch(`${base(applicationId)}/documents/${kind}`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUpdatedAt })
+      body: JSON.stringify({ baseUpdatedAt, baseRevision })
     });
-    const data = await res.json();
-    if (!res.ok || !data.application || !Array.isArray(data.applications)) {
-      return {
-        ok: false,
-        error: typeof data.error === "string" ? data.error : "Removing that document failed.",
-        ...(Array.isArray(data.applications) ? { applications: data.applications as Application[] } : {})
-      };
-    }
-    return {
-      ok: true,
-      application: data.application as Application,
-      applications: data.applications as Application[]
-    };
+    return await fileMutationResult(res, applicationId, "Removing that document failed.");
   } catch {
     return { ok: false, error: "The local server did not respond. Nothing was removed." };
   }
@@ -121,8 +117,9 @@ export async function deleteApplicationDocument(
 export async function uploadApplicationAttachment(
   applicationId: string,
   file: File,
-  baseUpdatedAt: string
-): Promise<ApplicationFileMutationResult<{ attachment: ApplicationAttachment }>> {
+  baseUpdatedAt: string,
+  baseRevision: string | null
+): Promise<ApplicationFileMutationResult> {
   let dataBase64: string;
   try {
     dataBase64 = await fileToBase64(file);
@@ -133,22 +130,9 @@ export async function uploadApplicationAttachment(
     const res = await fetch(`${base(applicationId)}/attachments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName: file.name, label: file.name, dataBase64, baseUpdatedAt })
+      body: JSON.stringify({ fileName: file.name, label: file.name, dataBase64, baseUpdatedAt, baseRevision })
     });
-    const data = await res.json();
-    if (!res.ok || !data.attachment || !data.application || !Array.isArray(data.applications)) {
-      return {
-        ok: false,
-        error: typeof data.error === "string" ? data.error : "That file could not be saved.",
-        ...(Array.isArray(data.applications) ? { applications: data.applications as Application[] } : {})
-      };
-    }
-    return {
-      ok: true,
-      attachment: data.attachment as ApplicationAttachment,
-      application: data.application as Application,
-      applications: data.applications as Application[]
-    };
+    return await fileMutationResult(res, applicationId, "That file could not be saved.", "attachment");
   } catch {
     return { ok: false, error: "The local server did not respond. The file was not saved." };
   }
@@ -157,27 +141,16 @@ export async function uploadApplicationAttachment(
 export async function deleteApplicationAttachment(
   applicationId: string,
   fileName: string,
-  baseUpdatedAt: string
+  baseUpdatedAt: string,
+  baseRevision: string | null
 ): Promise<ApplicationFileMutationResult> {
   try {
     const res = await fetch(applicationAttachmentUrl(applicationId, fileName), {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUpdatedAt })
+      body: JSON.stringify({ baseUpdatedAt, baseRevision })
     });
-    const data = await res.json();
-    if (!res.ok || !data.application || !Array.isArray(data.applications)) {
-      return {
-        ok: false,
-        error: typeof data.error === "string" ? data.error : "Removing that file failed.",
-        ...(Array.isArray(data.applications) ? { applications: data.applications as Application[] } : {})
-      };
-    }
-    return {
-      ok: true,
-      application: data.application as Application,
-      applications: data.applications as Application[]
-    };
+    return await fileMutationResult(res, applicationId, "Removing that file failed.");
   } catch {
     return { ok: false, error: "The local server did not respond. Nothing was removed." };
   }

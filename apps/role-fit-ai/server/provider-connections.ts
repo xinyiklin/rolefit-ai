@@ -6,6 +6,7 @@ export const ROLEFIT_PROVIDER_CONNECTIONS_SCHEMA_VERSION = 1 as const;
 
 export type RoleFitManagedApiProviderId = "openai" | "anthropic";
 export type RoleFitManagedCliProviderId =
+  | "antigravity-cli"
   | "claude-cli"
   | "codex-cli";
 export type RoleFitManagedProviderId =
@@ -34,6 +35,7 @@ export type RoleFitProviderConnectionsPayload = Readonly<{
 }>;
 
 const PROVIDER_ORDER = Object.freeze([
+  "antigravity-cli",
   "claude-cli",
   "codex-cli",
   "openai",
@@ -43,6 +45,7 @@ const PROVIDER_ORDER_INDEX = new Map<RoleFitManagedProviderId, number>(
   PROVIDER_ORDER.map((providerId, index) => [providerId, index])
 );
 const PROVIDER_KIND = Object.freeze({
+  "antigravity-cli": "cli",
   "claude-cli": "cli",
   "codex-cli": "cli",
   openai: "api",

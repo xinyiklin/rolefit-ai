@@ -3,6 +3,12 @@
 // Labels match the browser's provider names; the tag names the CLI binary.
 const SUPPORTED_PROVIDERS = Object.freeze([
   Object.freeze({
+    id: "antigravity-cli",
+    kind: "cli",
+    name: "Antigravity · CLI",
+    tag: "agy"
+  }),
+  Object.freeze({
     id: "claude-cli",
     kind: "cli",
     name: "Claude · CLI",
@@ -736,9 +742,16 @@ function connectionStatus(provider, record) {
     }
     return { key: "not-added", label: "Not added" };
   }
-  if (record.ready) return { key: "connected", label: "Ready" };
+  if (record.ready) {
+    return record.setupFlow === "manual-login" && record.authState === "unknown"
+      ? { key: "connected", label: "Ready to verify" }
+      : { key: "connected", label: "Ready" };
+  }
   if (provider.kind === "cli" && record.authState === "signed-in") {
     return { key: "connected", label: "Signed in" };
+  }
+  if (provider.kind === "cli" && record.setupFlow === "manual-login" && record.installed && record.authState === "unknown") {
+    return { key: "connected", label: "Installed" };
   }
   if (provider.kind === "cli" && record.installed === false) {
     return { key: "missing", label: "CLI not installed" };
@@ -820,7 +833,14 @@ function renderCliActions(provider, record, actions) {
     return;
   }
 
-  if (!record.ready && record.authState !== "signed-in") {
+  if (record.setupFlow === "manual-login" && record.authState === "unknown") {
+    actions.append(createButton(
+      "Sign in",
+      "terminal-sign-in",
+      provider.id,
+      "provider-card__text-action"
+    ));
+  } else if (!record.ready && record.authState !== "signed-in") {
     actions.append(createButton(
       "Sign in",
       "terminal-sign-in",

@@ -522,7 +522,7 @@ later entry wins.
 - 2026-10-17 [USER+CODE] D076 ACTIVE: GPT-5.5 left the Codex catalog after its
   2026-10-14 retirement; a saved GPT-5.5 stage selection repairs to the Codex
   default within its stage, as the earlier retired Codex models do.
-- 2026-10-17 [USER+CODE] D080 ACTIVE: **Antigravity CLI (`agy`, `antigravity-cli`)
+- 2026-10-17 [USER+CODE] D080 AMENDED by D108: **Antigravity CLI (`agy`, `antigravity-cli`)
   support is removed** ("remove support for agy, everywhere in this app"). Four
   integrations remain: Claude Code CLI, Codex CLI, OpenAI API, Claude API.
   [CODE] Saved state stays readable: a stage saved with Antigravity is set to its
@@ -532,7 +532,7 @@ later entry wins.
   other providers; any other unknown id still fails closed. The manual
   ready-to-verify state and the space/parenthesis allowance in model names
   went with it. Historical release notes are unchanged.
-- 2026-10-18 [USER+CODE] D087 AMENDED by D106, D107: **CLI and API behave the same; plans and
+- 2026-10-18 [USER+CODE] D087 AMENDED by D106, D107, D108: **CLI and API behave the same; plans and
   transport are one-shot rewrites** ("either both get a off option or both
   dont ... keep the reasoning effort level the same for both cli and apis").
   - Effort: no off setting on either transport; a vendor's API takes its CLI's
@@ -572,7 +572,7 @@ later entry wins.
   provider-request change needing its own review. Codex CLI 0.170.0 and
   Claude Code 2.1.327 were installed on this machine. Receipt:
   `apps/role-fit-ai/docs/engineering/ai-server.md`.
-- 2026-11-18 [USER+CODE+TOOL] D107 ACTIVE: **GPT-6.2 Sol replaces GPT-6.1 Sol
+- 2026-11-18 [USER+CODE+TOOL] D107 AMENDED by D108: **GPT-6.2 Sol replaces GPT-6.1 Sol
   in every default** ("update recommended setting to gpt 6.2 based on your
   findings"): Hybrid Resume Polish and Cover (Medium), every OpenAI-only stage
   at its effort, the OpenAI provider options, and the server fallback. GPT-6.1
@@ -583,6 +583,32 @@ later entry wins.
   Answers 28–8 paired with 0 evidence concerns; Prepare within one
   category miss (2 vs 1); Resume import equally accurate but slower (26.1 s vs
   18.2 s median); Cover judged better (8–0 paired) with 8 unsupported sentences vs 4.
+- 2026-12-04 [USER+CODE+TOOL] D108 ACTIVE: **Antigravity CLI (`agy`,
+  `antigravity-cli`) restored and replaces `claude-cli` as the default Claude
+  CLI** ("add support for agy cli for rolefit ai. and since agy has claude, and
+  my claude subscription expired, uses agy claude sonnet/opus as the
+  replacement"; amends D080, D087, D107). Five integrations are supported:
+  Antigravity CLI (`antigravity-cli`), Claude Code CLI (`claude-cli`), Codex CLI
+  (`codex-cli`), OpenAI API (`openai`), and Claude API (`anthropic`).
+  - Models verified live on `agy` 1.1.11: `claude-opus-5-5` (Low–High),
+    `claude-sonnet-5-5` (Low–High), `gemini-4-neon` (Low–Extra high),
+    `gemini-4-hydrogen` (Low–Extra high), and `gemini-4-carbon` (Low–High);
+    legacy effort-suffixed Claude slugs repair to clean model ids.
+  - Defaults: Hybrid uses `antigravity-cli` (`claude-sonnet-5-5` Low for
+    Prepare/Fit/Final review/Resume import; `claude-opus-5-5` High for Answers)
+    plus `codex-cli` (`gpt-6.2-sol` Medium for Resume and Cover Polish);
+    `Claude only` defaults to `antigravity-cli`; headless default provider is
+    `antigravity-cli` (`claude-sonnet-5-5`). Settings > Models exposes
+    `Antigravity` / `CLI` / `API` transports for Claude (`preferredTransport`
+    prefers `antigravity` → `cli` → `api`). User's local
+    `workspace-preferences.json` updated to the new Hybrid defaults.
+  - Companion: `antigravity-cli` uses `manual-login` (`Ready to verify`,
+    `authState: "unknown"` until `agy` runs, with terminal sign-in launching
+    `agy`), since `agy` 1.1.x has no local auth-status subcommand; `claude-cli`
+    and `codex-cli` keep strict `signed-in` readiness.
+  - Residual: `agy --print=<prompt>` passes prompt text via argv (in an isolated
+    temp cwd, `--disable-slash-commands`, `--output-format json`, 240 s timeout);
+    Gemini 4 Neon benchmark results are in `apps/role-fit-ai/docs/engineering/benchmarks.md`.
 
 ### Tracker, storage, and workspace
 

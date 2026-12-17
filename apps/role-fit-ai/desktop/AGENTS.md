@@ -6,8 +6,8 @@ Applies to `apps/role-fit-ai/desktop/` and `tsconfig.desktop.json`.
 
 - The ordinary browser is the only RoleFit product surface. `desktop/` owns a
   compact Electron companion for keeping the local server available, managing
-  exactly two subscription CLIs (Claude Code and Codex) plus the OpenAI and
-  Claude API providers,
+  three subscription CLIs (Antigravity CLI, Claude Code, and Codex) plus the
+  OpenAI and Claude API providers,
   hosting the workspace Backup/Restore/Open-folder actions, and opening RoleFit
   in the default browser. It does not own resume editing, application
   navigation, tracker/workspace persistence, or the shared React renderer.
@@ -129,7 +129,7 @@ Applies to `apps/role-fit-ai/desktop/` and `tsconfig.desktop.json`.
   executable/Squirrel identity `RoleFitLocalCompanion`, AppUserModelID, bundle
   ID, and Electron runtime name as internal compatibility identities so
   upgrades and user data stay in place.
-- Provider connection composition owns the complete four-provider state and
+- Provider connection composition owns the complete five-provider state and
   sends bounded, versioned credential snapshots only to a server process the
   companion owns. A reused standalone listener never receives vault data and
   provider save/remove/enable mutations must fail until the user stops that
@@ -199,10 +199,12 @@ Applies to `apps/role-fit-ai/desktop/` and `tsconfig.desktop.json`.
   CLI probes, and never refresh or inject provider state into a reused
   standalone server.
 - Keep CLI status distinctions truthful: installed/signed-in/signed-out/unknown.
-  A CLI is request-eligible only when installed, added, and signed in by its
-  own status probe; never infer sign-in from installation alone. A provider
-  vault that still lists the removed `antigravity-cli` drops that id on read and
-  keeps its API keys and other providers; any other unknown id is corruption.
+  Managed-login CLIs (`claude-cli`, `codex-cli`) are request-eligible only when
+  installed, added, and signed in by their own status probe; never infer sign-in
+  from installation alone. Antigravity CLI (`antigravity-cli`, `agy`, D108) uses
+  `manual-login` (`Ready to verify`, `authState: "unknown"`) once installed and
+  added, because `agy` 1.1.x has no local auth-status subcommand. Any unknown
+  provider id in the vault is corruption.
   The packaged smoke enables a fake signed-in `claude` and pins only the
   snapshot's shape, because a real install on a packaged search path answers
   first. CLI credentials stay

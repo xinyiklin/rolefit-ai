@@ -1,7 +1,7 @@
-// Subscription-CLI providers. Lets the polish route use Claude Max (via
-// Claude Code) or ChatGPT/Codex Plus (via Codex CLI) without burning paid API
-// tokens. Each helper spawns the local CLI binary and returns the model
-// response as a string (the polish route then parses it as JSON).
+// Subscription-CLI providers. Lets the polish route use Antigravity (`agy`),
+// Claude Max (via Claude Code), or ChatGPT/Codex Plus (via Codex CLI) without
+// burning paid API tokens. Each helper spawns the local CLI binary and returns
+// the model response as a string (the polish route then parses it as JSON).
 
 import { cliReasoningEffortOptionsFor } from "../../shared/cliReasoning.ts";
 import { spawnSync } from "node:child_process";
@@ -187,17 +187,22 @@ function cliLaunchRefusedError(command: string, refusal: CliLaunchRefusal): CliE
   return error;
 }
 
-// cross-spawn runs a resolved script through cmd.exe with one escaped line. An
-// unresolved command takes the same path unchecked; it fails as not installed
-// unless its line passes 32,767 characters, which reports as too long.
-function windowsCliLaunchRefusal(
+// cross-spawn runs a resolved script through cmd.exe with one escaped line.
+// Probe resolution with empty args first so cross-spawn 7.1.2+'s line-break
+// guard never throws a raw TypeError on multi-line prompts before we classify
+// a resolved script as multi-line-script or an unresolved command as missing.
+export function windowsCliLaunchRefusal(
   command: string,
   args: string[],
-  options: { cwd?: string; env: NodeJS.ProcessEnv }
-): CliLaunchRefusal | null {
-  const launch = crossSpawn._parse(command, args, options);
-  if (!launch.options.windowsVerbatimArguments || !launch.file) return null;
-  if (args.some((arg) => /[\r\n]/.test(arg))) return "multi-line-script";
+  options: { cwd?: string; env: NodeJS.ProcessEnv },
+  parseLaunch: typeof crossSpawn._parse = crossSpawn._parse
+): CliLaunchRefusal | "not-installed" | null {
+  const resolved = parseLaunch(command, [], options);
+  if (!resolved.options.windowsVerbatimArguments) return null;
+  const hasLineBreak = args.some((arg) => /[\r\n]/.test(arg));
+  if (!resolved.file) return hasLineBreak ? "not-installed" : null;
+  if (hasLineBreak) return "multi-line-script";
+  const launch = parseLaunch(command, args, options);
   const commandLine = [launch.command, ...launch.args].join(" ");
   return commandLine.length > CMD_EXE_MAX_COMMAND_LINE ? "too-long" : null;
 }
@@ -214,6 +219,10 @@ export function runCli(
     const refusal = process.platform === "win32"
       ? windowsCliLaunchRefusal(command, args, { cwd, env: childEnvironment })
       : null;
+    if (refusal === "not-installed") {
+      reject(new Error(`${command} is not installed or not on PATH.`));
+      return;
+    }
     if (refusal) {
       reject(cliLaunchRefusedError(command, refusal));
       return;
@@ -294,8 +303,11 @@ export function runCli(
     child.stdout.on("data", (chunk: Buffer) => appendBounded("stdout", chunk));
     child.stderr.on("data", (chunk: Buffer) => appendBounded("stderr", chunk));
     child.on("error", (err) => {
-      if ((err as CliError).code === "ENOENT") {
+      const code = (err as CliError).code;
+      if (code === "ENOENT") {
         rejectOnce(new Error(`${command} is not installed or not on PATH.`));
+      } else if (code === "ENAMETOOLONG" || code === "E2BIG") {
+        rejectOnce(cliLaunchRefusedError(command, "too-long"));
       } else {
         rejectOnce(new Error(`${command} could not be started. Check the CLI installation and try again.`));
       }
@@ -530,4 +542,160 @@ function extractCodexFinalOutput(stdout: string): string {
     return stdout.slice(codexIdx + codexMarker.length).trim();
   }
   return stdout.trim();
+}
+
+// ----- Antigravity CLI (agy --print=...) -----
+
+const ANTIGRAVITY_CLI_AUTH_MESSAGE =
+  "Antigravity CLI couldn't authenticate (401). Run `agy` in a terminal to sign in with Google, then retry.";
+const ANTIGRAVITY_CLI_RATE_LIMIT_MESSAGE =
+  "Antigravity CLI reached a rate limit or usage quota. Wait, then retry or switch providers.";
+const ANTIGRAVITY_CLI_MODEL_MESSAGE =
+  "Antigravity CLI rejected the selected model or reasoning effort. Choose another model or effort in AI settings and retry.";
+const ANTIGRAVITY_CLI_TIMEOUT_MESSAGE =
+  "Antigravity CLI timed out before finishing. Try again, or switch to a faster model or lower the reasoning effort.";
+const ANTIGRAVITY_CLI_FAILED_MESSAGE =
+  "Antigravity CLI couldn't complete the request. Run `agy` to confirm Google sign-in and model access, then retry.";
+
+export function buildAntigravityCliArgs({ model, reasoningEffort }: CliArgs, combinedPrompt: string): string[] {
+  const args = [
+    "--disable-slash-commands",
+    "--output-format", "json",
+    "--print-timeout", "4m0s"
+  ];
+  if (model && model !== "default") args.push("--model", model);
+  if (cliReasoningEffortOptionsFor("antigravity-cli", model ?? "")?.length) {
+    args.push("--effort", reasoningEffort || "low");
+  }
+  // Attach the prompt with `=` so a leading dash or flag-shaped token in the
+  // prompt is never parsed as another CLI flag.
+  args.push(`--print=${combinedPrompt}`);
+  return args;
+}
+
+function isAntigravityEnvelope(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.status === "string" ||
+    typeof record.response === "string" ||
+    typeof record.error === "string" ||
+    (typeof record.error === "object" && record.error !== null) ||
+    (typeof record.usage === "object" && record.usage !== null)
+  );
+}
+
+function parseAntigravityEnvelope(stdout: string): Record<string, unknown> | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isAntigravityEnvelope(parsed) ? parsed : null;
+  } catch {
+    // agy writes diagnostic lines before its JSON envelope on validation errors;
+    // scan backward for the final JSON object line.
+    const lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      if (!lines[i].startsWith("{")) continue;
+      try {
+        const parsed: unknown = JSON.parse(lines[i]);
+        if (isAntigravityEnvelope(parsed)) {
+          return parsed;
+        }
+      } catch {
+        // Keep scanning upward.
+      }
+    }
+    return null;
+  }
+}
+
+const ANTIGRAVITY_CLI_TOO_LARGE_MESSAGE =
+  "Request is too large for Antigravity CLI's command-line limit. Shorten the input or switch providers.";
+const ANTIGRAVITY_CLI_MULTILINE_SCRIPT_MESSAGE =
+  "Antigravity CLI could not be started through a Windows command script with a multi-line prompt. Install the native `agy` binary or switch providers.";
+
+export function classifyAntigravityFailure(stdout: string, sourceError?: Partial<CliError>): Error {
+  if (sourceError?.timedOut || /timed out/i.test(sourceError?.message ?? "")) {
+    return new UserSafeAiError(ANTIGRAVITY_CLI_TIMEOUT_MESSAGE, 504);
+  }
+  const envelope = parseAntigravityEnvelope(stdout);
+  const rawError = envelope?.error;
+  const message = typeof rawError === "string"
+    ? rawError
+    : rawError && typeof rawError === "object"
+      ? JSON.stringify(rawError)
+      : "";
+  // Only inspect raw stdout when no JSON envelope parsed; otherwise a
+  // non-error `response` payload could carry resume text like "401(k)" or
+  // "rate limit" and hijack failure classification.
+  const diagnostic = `${envelope ? message : stdout}\n${sourceError?.stderr ?? ""}`;
+  if (/timed out|deadline exceeded|context deadline|deadline expired|print timeout/i.test(diagnostic)) {
+    return new UserSafeAiError(ANTIGRAVITY_CLI_TIMEOUT_MESSAGE, 504);
+  }
+  if (/(?:not logged in|please sign in|unauthori[sz]ed|unauthenticated|authentication failed|failed to authenticate|invalid authentication|(?:token|session|auth(?:entication)?|credential)\s+(?:has\s+)?expired|\b401\b|\b403\b)/i.test(diagnostic)) {
+    return new UserSafeAiError(ANTIGRAVITY_CLI_AUTH_MESSAGE, 401);
+  }
+  if (/usage limit|rate.?limit|resource.?exhausted|too many requests|quota|\b429\b/i.test(diagnostic)) {
+    return new UserSafeAiError(ANTIGRAVITY_CLI_RATE_LIMIT_MESSAGE, 429);
+  }
+  if (/invalid model|model\b[^\n]{0,120}\b(?:not supported|not found|does not exist|not available|unavailable)|has no "[^"]+" effort|--effort is not supported/i.test(diagnostic)) {
+    return new UserSafeAiError(ANTIGRAVITY_CLI_MODEL_MESSAGE, 400);
+  }
+  return new UserSafeAiError(ANTIGRAVITY_CLI_FAILED_MESSAGE, 500);
+}
+
+export function readAntigravityUsage(rawUsage: unknown) {
+  if (!rawUsage || typeof rawUsage !== "object" || Array.isArray(rawUsage)) return null;
+  const usage = rawUsage as Record<string, unknown>;
+  // agy reports uncached `input_tokens` separately from `cache_read_tokens`
+  // (like Anthropic's shape) and includes thinking tokens in `output_tokens`.
+  // Omit `total_tokens` whenever input/output are present so readProviderUsage
+  // validates every component non-negatively and derives totalTokens cleanly.
+  const hasBreakdown = usage.input_tokens !== undefined || usage.output_tokens !== undefined || usage.cache_read_tokens !== undefined;
+  return readProviderUsage({
+    input_tokens: usage.input_tokens,
+    output_tokens: usage.output_tokens,
+    ...(usage.cache_read_tokens !== undefined ? { cache_read_input_tokens: usage.cache_read_tokens } : {}),
+    ...(!hasBreakdown ? { total_tokens: usage.total_tokens } : {})
+  });
+}
+
+export async function callAntigravityCli({ model, reasoningEffort, systemPrompt, userPrompt, signal }: CliArgs, sink?: UsageSink): Promise<string> {
+  const combined = systemPrompt
+    ? `${systemPrompt}\n\n---\n\n${userPrompt ?? ""}`
+    : (userPrompt ?? "");
+
+  const workdir = await mkdtemp(join(tmpdir(), "rolefit-antigravity-"));
+  let stdout: string;
+  let stderr: string;
+  try {
+    const args = buildAntigravityCliArgs({ model, reasoningEffort }, combined);
+    try {
+      ({ stdout, stderr } = await runCli("agy", args, undefined, { cwd: workdir, signal }));
+    } catch (error) {
+      const err = error as CliError;
+      if (err?.name === "AbortError") throw error;
+      if (/is not installed or not on PATH/.test(err?.message ?? "")) throw error;
+      if (err?.launchRefused === "too-long") {
+        throw new UserSafeAiError(ANTIGRAVITY_CLI_TOO_LARGE_MESSAGE, 413);
+      }
+      if (err?.launchRefused === "multi-line-script") {
+        throw new UserSafeAiError(ANTIGRAVITY_CLI_MULTILINE_SCRIPT_MESSAGE, 400);
+      }
+      throw classifyAntigravityFailure(typeof err?.stdout === "string" ? err.stdout : "", err);
+    }
+  } finally {
+    await rm(workdir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+  }
+
+  const envelope = parseAntigravityEnvelope(stdout);
+  if (!envelope) {
+    throw new Error("Antigravity CLI returned output the app could not read. Try again or choose another provider.");
+  }
+  if (envelope.status !== "SUCCESS" || envelope.error) {
+    throw classifyAntigravityFailure(stdout, { stderr });
+  }
+  recordProviderUsage(sink, readAntigravityUsage(envelope.usage));
+  return String(envelope.response ?? "");
 }

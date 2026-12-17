@@ -3,8 +3,10 @@
 import assert from "node:assert/strict";
 
 import {
+  buildAntigravityCliArgs,
   buildClaudeCliArgs,
   buildCodexCliArgs,
+  classifyAntigravityFailure,
   classifyClaudeFailure
 } from "../../ai-cli/index.ts";
 import {
@@ -35,7 +37,7 @@ import {
 
 const ENV_KEYS = [
   "AI_PROVIDER", "AI_MODEL", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
-  "OPENAI_MODEL", "ANTHROPIC_MODEL", "CLAUDE_CLI_MODEL", "CODEX_CLI_MODEL"
+  "OPENAI_MODEL", "ANTHROPIC_MODEL", "ANTIGRAVITY_CLI_MODEL", "CLAUDE_CLI_MODEL", "CODEX_CLI_MODEL"
 ];
 const savedEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]));
 for (const key of ENV_KEYS) delete process.env[key];
@@ -43,20 +45,39 @@ for (const key of ENV_KEYS) delete process.env[key];
 try {
   assert.deepEqual(
     providerOptions.map(({ value, label }) => [value, label]),
-    [["claude-cli", "Claude · CLI"], ["anthropic", "Claude · API"], ["codex-cli", "OpenAI · CLI"], ["openai", "OpenAI · API"]],
-    "only the two verified CLIs and two native APIs are exposed, grouped by vendor"
+    [
+      ["antigravity-cli", "Antigravity · CLI"],
+      ["claude-cli", "Claude · CLI"],
+      ["anthropic", "Claude · API"],
+      ["codex-cli", "OpenAI · CLI"],
+      ["openai", "OpenAI · API"]
+    ],
+    "only the three verified CLIs and two native APIs are exposed, grouped by vendor"
   );
   assert(
     Object.values(modelOptionsByProvider).flat().every(({ value }) => value !== "custom"),
     "unverified custom model ids stay out of every provider menu"
   );
+  const antigravityModels = [
+    ["claude-opus-5-5", "Claude Opus 5.5"],
+    ["claude-sonnet-5-5", "Claude Sonnet 5.5"],
+    ["gemini-4-neon", "Gemini 4 Neon"],
+    ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+    ["gemini-4-carbon", "Gemini 4 Carbon"]
+  ];
   const claudeModels = [["claude-fable-5-2", "Fable 5.2"], ["claude-opus-5-5", "Opus 5.5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5"]];
   const openAiModels = [["gpt-6.2-astra", "GPT-6.2 Astra"], ["gpt-6.2-sol", "GPT-6.2 Sol"], ["gpt-6.1-terra", "GPT-6.1 Terra"], ["gpt-6-luna", "GPT-6 Luna"]];
-  for (const [provider, expected] of [["claude-cli", claudeModels], ["anthropic", claudeModels], ["codex-cli", openAiModels], ["openai", openAiModels]]) {
+  for (const [provider, expected] of [
+    ["antigravity-cli", antigravityModels],
+    ["claude-cli", claudeModels],
+    ["anthropic", claudeModels],
+    ["codex-cli", openAiModels],
+    ["openai", openAiModels]
+  ]) {
     assert.deepEqual(
       modelOptionsByProvider[provider].map(({ value, label }) => [value, label]),
       expected,
-      `${provider} offers only its vendor's current models, the same on CLI and API`
+      `${provider} offers only its verified current models`
     );
   }
   for (const [retired, successor] of Object.entries(retiredModelSuccessors)) {
@@ -66,6 +87,16 @@ try {
 
   const levels = (provider, model) => cliReasoningEffortOptionsFor(provider, model)?.map(({ value }) => value);
   const FULL = ["low", "medium", "high", "xhigh", "max"];
+  for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-4-carbon"]) {
+    assert.deepEqual(levels("antigravity-cli", model), ["low", "medium", "high"], `${model} Antigravity effort caps at high`);
+    assert.equal(resolveProviderRequest({ provider: "antigravity-cli", model, reasoningEffort: "high" }).reasoningEffort, "high");
+    assert.throws(() => resolveProviderRequest({ provider: "antigravity-cli", model, reasoningEffort: "xhigh" }), /Unsupported reasoning effort/);
+  }
+  for (const model of ["gemini-4-neon", "gemini-4-hydrogen"]) {
+    assert.deepEqual(levels("antigravity-cli", model), ["low", "medium", "high", "xhigh"], `${model} Antigravity effort supports xhigh`);
+    assert.equal(resolveProviderRequest({ provider: "antigravity-cli", model, reasoningEffort: "xhigh" }).reasoningEffort, "xhigh");
+    assert.throws(() => resolveProviderRequest({ provider: "antigravity-cli", model, reasoningEffort: "max" }), /Unsupported reasoning effort/);
+  }
   for (const model of ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) {
     assert.deepEqual(levels("claude-cli", model), FULL, `${model} CLI effort`);
     assert.deepEqual(levels("anthropic", model), FULL, `${model} API effort matches the CLI`);
@@ -94,6 +125,22 @@ try {
     delete process.env.ANTHROPIC_API_KEY;
   }
   assert(buildClaudeCliArgs({ model: "claude-haiku-5-5", reasoningEffort: "high" }).includes("--effort"), "Haiku 5.5 takes an effort");
+  assert.deepEqual(
+    buildAntigravityCliArgs({ model: "claude-sonnet-5-5", reasoningEffort: "low" }, "--flag-like prompt"),
+    [
+      "--disable-slash-commands",
+      "--output-format", "json",
+      "--print-timeout", "4m0s",
+      "--model", "claude-sonnet-5-5",
+      "--effort", "low",
+      "--print=--flag-like prompt"
+    ],
+    "Antigravity CLI binds the prompt with = and passes model and effort explicitly"
+  );
+  assert.equal(classifyAntigravityFailure('{"status":"ERROR","error":"unauthenticated 401"}').status, 401);
+  assert.equal(classifyAntigravityFailure('{"status":"ERROR","error":"rate limit quota 429"}').status, 429);
+  assert.equal(classifyAntigravityFailure('error: invalid model selection (--model "bad" --effort "low")').status, 400);
+  assert.equal(classifyAntigravityFailure("", Object.assign(new Error("agy timed out"), { timedOut: true })).status, 504);
   for (const model of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]) {
     const body = buildOpenAiResponsesBody({ model, reasoningEffort: "high", systemPrompt: "Return JSON", userPrompt: "Synthetic input" });
     assert.equal(body.model, model);
@@ -108,13 +155,14 @@ try {
   process.env.ANTHROPIC_API_KEY = "anthropic-default-effort-key";
   assert.equal(resolveProviderRequest({ provider: "anthropic" }).reasoningEffort, "low", "a Claude API request without an effort takes the Claude default");
   assert.equal(resolveProviderRequest({ provider: "openai" }).reasoningEffort, "medium", "an OpenAI API request without an effort takes the OpenAI default");
+  assert.equal(resolveProviderRequest({ provider: "antigravity-cli" }).reasoningEffort, "", "Antigravity CLI keeps its own default when effort is omitted");
   assert.equal(resolveProviderRequest({ provider: "codex-cli" }).reasoningEffort, "", "a CLI keeps its own default");
   delete process.env.OPENAI_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;
 
   const defaults = resolveProviderRequest({});
-  assert.equal(defaults.provider, "claude-cli");
-  assert.equal(defaults.model, "claude-sonnet-5-5", "headless Claude CLI uses a current concrete installed model id");
+  assert.equal(defaults.provider, "antigravity-cli");
+  assert.equal(defaults.model, "claude-sonnet-5-5", "headless Antigravity CLI uses Claude Sonnet 5.5 by default");
   process.env.AI_MODEL = "headless-model-override";
   assert.equal(
     resolveProviderRequest({}).model,
@@ -140,19 +188,20 @@ try {
   assert.equal(providerOptions.find(({ value }) => value === "openai").model, "gpt-6.2-sol", "the OpenAI API default matches the CLI");
   assert.equal(reconcileCliReasoningEffort("codex-cli", "gpt-6.2-sol", "ultra"), "ultra");
   assert.equal(reconcileCliReasoningEffort("codex-cli", "gpt-6-luna", "ultra"), "medium", "an unsupported effort falls back to the provider default");
+  assert.equal(reconcileCliReasoningEffort("antigravity-cli", "claude-opus-5-5", "xhigh"), "low", "an unsupported Antigravity effort falls back to low");
 
-  assert.throws(
-    () => resolveProviderRequest({ provider: "antigravity-cli" }),
-    /Unknown AI provider/,
-    "the removed Antigravity provider fails closed instead of selecting another provider"
+  assert.equal(
+    resolveProviderRequest({ provider: "antigravity-cli" }).model,
+    "claude-sonnet-5-5",
+    "Antigravity CLI resolves to Claude Sonnet 5.5 by default"
   );
   process.env.AI_PROVIDER = "antigravity-cli";
-  assert.throws(() => resolveProviderRequest({}), /Unknown AI_PROVIDER/, "a stale AI_PROVIDER=antigravity-cli fails closed");
+  assert.equal(resolveProviderRequest({}).provider, "antigravity-cli", "AI_PROVIDER=antigravity-cli selects Antigravity CLI");
   delete process.env.AI_PROVIDER;
   assert.throws(
     () => resolveProviderRequest({ provider: "claude-cli", model: "Gemini 3.5 Flash (High)" }),
     /Model name can only use/,
-    "model names no longer accept the spaces and parentheses of Antigravity display names"
+    "model names require slug ids without spaces or parentheses"
   );
 
   assert.throws(
@@ -204,6 +253,14 @@ try {
     schemaVersion: 1,
     providers: [
       {
+        id: "antigravity-cli",
+        kind: "cli",
+        configured: true,
+        ready: true,
+        authState: "unknown",
+        guidance: "Antigravity CLI is installed. Run `agy` in a terminal to sign in with Google if you have not already."
+      },
+      {
         id: "claude-cli",
         kind: "cli",
         configured: true,
@@ -230,6 +287,11 @@ try {
     ],
     credentials: { openai: "synthetic-managed-openai-key" }
   });
+  assert.equal(
+    resolveProviderRequest({ provider: "antigravity-cli", model: "claude-sonnet-5-5" }).provider,
+    "antigravity-cli",
+    "a configured ready manual-login Antigravity CLI resolves on a companion-managed server"
+  );
   assert.equal(
     resolveProviderRequest({
       provider: "openai",

@@ -22,15 +22,20 @@ owned by the AI layer.
   after the call; user prompts go on stdin. Claude Code 2.1.300 hides that flag
   from `--help` (it is named only under `--bare`); confirm support from its
   "Append system prompt file not found" error for a missing path, which needs
-  no provider call. `runCli` refuses multi-line or over-long argv through a
-  command script, and maps a synchronous `ENAMETOOLONG`/`E2BIG` spawn refusal,
-  before the CLI runs. `cli-argv-delivery-probes.mjs` pins all of this and
-  stops before any prompt is sent if a real CLI, not its fake, resolves first
-  on PATH.
+  no provider call. Antigravity CLI (`agy` 1.1.11, D108) accepts print prompts
+  only via `--print=<prompt>` in argv; `callAntigravityCli` runs it in an
+  isolated temp directory with `--disable-slash-commands --output-format json`
+  and turns `runCli`'s `too-long` / `multi-line-script` launch refusals into
+  user-safe 413/400 errors. `runCli` refuses multi-line or over-long argv
+  through a command script, and maps a synchronous `ENAMETOOLONG`/`E2BIG` spawn
+  refusal, before the CLI runs. `cli-argv-delivery-probes.mjs` pins all of this
+  and stops before any prompt is sent if a real CLI, not its fake, resolves
+  first on PATH.
 - Build every execution child environment through the AI CLI sanitizer. Keep
   normal executable discovery and provider-owned config/session locations, but
   never forward Node/Electron launch controls, native API keys, or alternate
-  API/access-token environment variables into Claude or Codex subprocesses.
+  API/access-token environment variables into Antigravity, Claude, or Codex
+  subprocesses.
 - Preserve bounded execution, abort handling, output-size caps, safe error
   classification, and child-process cleanup.
 - A missing executable, auth failure, unavailable model, malformed output, or

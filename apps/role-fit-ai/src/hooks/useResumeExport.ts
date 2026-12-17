@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { DocStyle } from "@typeset/engine/lib/documentStyle.ts";
 import type { ResumeData } from "@typeset/engine/lib/resumeData.ts";
 import { stripInlineMarks } from "@typeset/engine/lib/inlineMarksText.ts";
-import { serializeResumeFile } from "@typeset/engine/lib/resumeFile.ts";
+import { ResumeFileError, serializeResumeFile } from "@typeset/engine/lib/resumeFile.ts";
 import { toTypesetSchema } from "@typeset/engine/typeset/schema.ts";
 import { downloadBlob } from "@typeset/engine/lib/download.ts";
 import { buildResumeFileName, extractApplicantName, sanitizeFileBase } from "../lib/downloads";
@@ -166,8 +166,12 @@ export function useResumeExport({
       setExportStatus("Load a resume into the editor to save a .resume file.");
       return;
     }
+    if (!applicationSourceText) {
+      setExportStatus(resumeSaveProblem);
+      return;
+    }
     const fileName = resumeDownloadName("resume", overrideBase);
-    downloadBlob(new Blob([serializeResumeFile(editedResume, docStyle)], { type: "application/json" }), fileName);
+    downloadBlob(new Blob([applicationSourceText], { type: "application/json" }), fileName);
     setExportStatus(`Saved ${fileName}.`);
   }
 
@@ -182,9 +186,22 @@ export function useResumeExport({
     };
   }
 
-  const applicationSourceText = editedResume
-    ? serializeResumeFile(editedResume, docStyle)
-    : "";
+  // A paste may exceed a portable limit. Keep editing and Undo available,
+  // but never substitute an older valid source for the current document.
+  const { applicationSourceText, resumeSaveProblem } = useMemo(() => {
+    try {
+      return {
+        applicationSourceText: editedResume ? serializeResumeFile(editedResume, docStyle) : "",
+        resumeSaveProblem: ""
+      };
+    } catch (error) {
+      if (!(error instanceof ResumeFileError)) throw error;
+      return {
+        applicationSourceText: "",
+        resumeSaveProblem: `Resume saving and recovery are paused. ${error.message} Undo or edit the resume to continue.`
+      };
+    }
+  }, [editedResume, docStyle]);
 
   return {
     coverCopied,
@@ -195,6 +212,7 @@ export function useResumeExport({
     handleDownloadPdf,
     handleDownloadResume,
     getResumeArtifacts,
+    resumeSaveProblem,
     applicationSourceText
   };
 }

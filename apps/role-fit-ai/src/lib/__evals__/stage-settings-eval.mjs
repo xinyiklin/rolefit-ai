@@ -81,25 +81,30 @@ assert.deepEqual(
   "only drafting stages expose custom-instruction controls"
 );
 assert.deepEqual(fresh, {
-  "job-analysis": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-  "fit-assessment": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+  "job-analysis": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+  "fit-assessment": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
   "resume-polish": { provider: "codex-cli", selectedModel: "gpt-6.2-sol", cliReasoningEffort: "medium" },
   "cover-polish": { provider: "codex-cli", selectedModel: "gpt-6.2-sol", cliReasoningEffort: "medium" },
-  "application-answers": { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
-  "application-review": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
-  "resume-import": { provider: "claude-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
+  "application-answers": { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+  "application-review": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" },
+  "resume-import": { provider: "antigravity-cli", selectedModel: "claude-sonnet-5-5", cliReasoningEffort: "low" }
 }, "fresh stages use their task-specific recommendations");
 for (const stage of AI_STAGES) {
   const keys = stageSettingsKeys(stage);
   assert.deepEqual(seedStage(stage.id, { [keys.provider]: fresh[stage.id].provider }), fresh[stage.id], "explicitly choosing the recommended provider uses the stage recommendation");
 }
 assert.deepEqual(
+  seedStage("resume-polish", { resumePolishProvider: "antigravity-cli" }),
+  { provider: "antigravity-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
+  "switching Resume Polish to Antigravity CLI seeds its benchmarked Opus 5.5 high alternative"
+);
+assert.deepEqual(
   seedStage("resume-polish", { resumePolishProvider: "claude-cli" }),
   { provider: "claude-cli", selectedModel: "claude-opus-5-5", cliReasoningEffort: "high" },
   "switching Resume Polish to Claude CLI seeds its benchmarked Opus 5.5 high alternative"
 );
 assert.deepEqual(
-  seedStage("cover-polish", { coverPolishProvider: "claude-cli" }),
+  seedStage("cover-polish", { coverPolishProvider: "antigravity-cli" }),
   PROVIDER_PLANS.claude["cover-polish"],
   "a stage moved to another vendor seeds that vendor's plan setting"
 );
@@ -129,7 +134,7 @@ assert.equal(
 );
 assert.equal(
   seedStage("fit-assessment", { jobAnalysisProvider: "openai" }).provider,
-  "claude-cli",
+  "antigravity-cli",
   "Fit Assessment never inherits Job analysis's provider when its own setting is absent"
 );
 
@@ -199,54 +204,50 @@ assert.deepEqual(
   "workspace adoption materializes one stable normalized live-settings fingerprint"
 );
 
-// Antigravity support was removed: a saved Antigravity stage stays readable
-// through strict workspace/backup validation and takes that stage's own default.
-const retiredAntigravity = {
+// Antigravity stages round-trip through strict workspace/backup validation, and
+// legacy effort-suffixed Claude slugs repair to their clean model ids.
+const savedAntigravity = {
   resumePolishProvider: "antigravity-cli",
-  resumePolishSelectedModel: "gemini-3.6-flash-high",
-  resumePolishCliReasoningEffort: "",
-  aiProvider: "antigravity-cli",
-  selectedModel: "Gemini 3.5 Flash (Medium)",
+  resumePolishSelectedModel: "claude-opus-5-5-high",
+  resumePolishCliReasoningEffort: "high",
   coverPolishProvider: "antigravity-cli",
-  coverPolishSelectedModel: "Claude Opus 4.6 (Thinking)",
-  applicationAnswersProvider: "claude-cli",
+  coverPolishSelectedModel: "gemini-4-neon",
+  coverPolishCliReasoningEffort: "xhigh",
+  applicationAnswersProvider: "antigravity-cli",
   applicationAnswersSelectedModel: "claude-opus-5-5",
   applicationAnswersCliReasoningEffort: "high",
   applicationReviewProvider: "antigravity-cli",
-  applicationReviewSelectedModel: "gemini-3.6-flash-high",
+  applicationReviewSelectedModel: "claude-sonnet-5-5",
+  applicationReviewCliReasoningEffort: "",
   fitAssessmentProvider: "openai",
   fitAssessmentSelectedModel: "gpt-6-astra"
 };
-const repairedAntigravity = parsePortableWorkspacePreferences({ settings: retiredAntigravity, lastBaseResume: "" }).settings;
+const parsedAntigravity = parsePortableWorkspacePreferences({ settings: savedAntigravity, lastBaseResume: "" }).settings;
 assert.deepEqual(
-  repairedAntigravity,
+  parsedAntigravity,
   {
-    resumePolishProvider: "codex-cli",
-    resumePolishSelectedModel: "gpt-6.2-sol",
-    resumePolishCliReasoningEffort: "medium",
-    coverPolishProvider: "codex-cli",
-    coverPolishSelectedModel: "gpt-6.2-sol",
-    coverPolishCliReasoningEffort: "medium",
-    applicationAnswersProvider: "claude-cli",
+    resumePolishProvider: "antigravity-cli",
+    resumePolishSelectedModel: "claude-opus-5-5",
+    resumePolishCliReasoningEffort: "high",
+    coverPolishProvider: "antigravity-cli",
+    coverPolishSelectedModel: "gemini-4-neon",
+    coverPolishCliReasoningEffort: "xhigh",
+    applicationAnswersProvider: "antigravity-cli",
     applicationAnswersSelectedModel: "claude-opus-5-5",
     applicationAnswersCliReasoningEffort: "high",
-    applicationReviewProvider: "claude-cli",
+    applicationReviewProvider: "antigravity-cli",
     applicationReviewSelectedModel: "claude-sonnet-5-5",
     applicationReviewCliReasoningEffort: "low",
     fitAssessmentProvider: "openai",
     fitAssessmentSelectedModel: "gpt-6.2-astra"
   },
-  "retired Antigravity stages take their own defaults; other stages keep theirs"
+  "Antigravity stages persist cleanly and repair legacy effort-suffixed model ids"
 );
 assert.equal(
-  seedStage("application-review", repairedAntigravity).provider,
-  "claude-cli",
-  "a repaired Final review never inherits Fit Assessment's paid API"
+  normalizeSettings({ resumePolishProvider: "antigravity-cli", resumePolishSelectedModel: "claude-opus-5-5", resumePolishCliReasoningEffort: "xhigh" }).resumePolishCliReasoningEffort,
+  "low",
+  "unsupported Antigravity effort reconciles to low"
 );
-assert.deepEqual(seedStage("resume-polish", repairedAntigravity), seedStage("resume-polish", {}));
-assert.deepEqual(seedStage("cover-polish", repairedAntigravity), seedStage("cover-polish", {}));
-assert.equal(seedStage("resume-polish", repairedAntigravity).provider, "codex-cli", "a repaired stage never falls back to a paid API");
-assert.equal(normalizeSettings({ resumePolishProvider: "antigravity-cli" }).resumePolishProvider, undefined);
 
 assert.deepEqual(
   normalizeSettings({
@@ -395,11 +396,20 @@ const persistedReview = stageFieldsToPersist(seeded);
 assert.deepEqual(seedStages({...persistedReview,fitAssessmentProvider:"anthropic"})["application-review"],seeded["application-review"],"persisted review does not follow later Fit changes");
 
 // Model retirement and effort repair must stay isolated to each stage.
-const VENDOR_PROVIDERS = { claude: ["claude-cli", "anthropic"], gpt: ["codex-cli", "openai"] };
+const VENDOR_PROVIDERS = {
+  claude: ["claude-cli", "anthropic"],
+  antigravity: ["antigravity-cli"],
+  gpt: ["codex-cli", "openai"]
+};
 for (const stage of AI_STAGES) {
   const keys = stageSettingsKeys(stage);
   for (const [retired, successor] of Object.entries(retiredModelSuccessors)) {
-    for (const provider of VENDOR_PROVIDERS[retired.startsWith("claude") ? "claude" : "gpt"]) {
+    const providers = successor.startsWith("gemini-")
+      ? VENDOR_PROVIDERS.antigravity
+      : retired.toLowerCase().startsWith("claude")
+        ? [...VENDOR_PROVIDERS.claude, ...(successor === "claude-opus-5-5" || successor === "claude-sonnet-5-5" ? VENDOR_PROVIDERS.antigravity : [])]
+        : VENDOR_PROVIDERS.gpt;
+    for (const provider of providers) {
       const saved = { [keys.provider]: provider, [keys.model]: retired, [keys.effort]: "high" };
       const repaired = normalizeSettings(migrateStoredSettings(saved));
       assert.equal(repaired[keys.model], successor, `${retired} on ${provider} repairs to ${successor}`);

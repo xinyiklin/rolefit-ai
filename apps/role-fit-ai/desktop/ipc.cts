@@ -90,6 +90,7 @@ export type CompanionIpcOptions = {
 };
 
 const PROVIDER_METADATA = Object.freeze({
+  "antigravity-cli": Object.freeze({ kind: "cli", setupFlow: "manual-login" }),
   "claude-cli": Object.freeze({ kind: "cli", setupFlow: "managed-login" }),
   "codex-cli": Object.freeze({ kind: "cli", setupFlow: "managed-login" }),
   openai: Object.freeze({ kind: "api", setupFlow: "api-key" }),
