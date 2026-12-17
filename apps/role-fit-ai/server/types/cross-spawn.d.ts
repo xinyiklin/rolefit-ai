@@ -1,6 +1,6 @@
 declare module "cross-spawn" {
   type SpawnOptions = import("node:child_process").SpawnOptions;
-  // cross-spawn 7.0.6's own launch resolution (exported as `_parse`): on Windows
+  // cross-spawn 7.1.2's own launch resolution (exported as `_parse`): on Windows
   // it reports whether the command runs through cmd.exe and the escaped line.
   type ParsedLaunch = {
     command: string;

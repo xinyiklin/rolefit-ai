@@ -16,7 +16,8 @@ import {
   buildCodexCliArgs,
   callAntigravityCli,
   callClaudeCli,
-  runCli
+  runCli,
+  windowsCliLaunchRefusal
 } from "../index.ts";
 import { UserSafeAiError } from "../../ai/errors.ts";
 
@@ -71,6 +72,48 @@ const agyArgs = buildAntigravityCliArgs(
 assert.equal(agyArgs[agyArgs.indexOf("--model") + 1], "claude-sonnet-5-5");
 assert.equal(agyArgs[agyArgs.indexOf("--effort") + 1], "high");
 assert.equal(agyArgs.at(-1), "--print=--leading-dash-prompt", "Antigravity binds --print with = so leading dashes are never parsed as flags");
+
+// ----- Windows cross-spawn 7.1.2+ line-break refusal (every platform) -----
+
+// Mirrors cross-spawn 7.1.2's assertNoLineBreaks throw whenever cmd.exe is used.
+function fakeWindowsParse({ windowsVerbatimArguments, file }) {
+  return (command, args) => {
+    if (windowsVerbatimArguments && args.some((arg) => /[\r\n]/.test(arg))) {
+      throw new TypeError("The command and its arguments cannot contain line breaks when executed through cmd.exe");
+    }
+    return {
+      command: windowsVerbatimArguments ? "cmd.exe" : command,
+      args: windowsVerbatimArguments ? ["/d", "/s", "/c", `${command} ${args.join(" ")}`] : args,
+      file,
+      options: { windowsVerbatimArguments }
+    };
+  };
+}
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: false, file: "C:\\bin\\agy.exe" })),
+  null,
+  "native Windows .exe passes multi-line argv directly"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: "C:\\bin\\agy.cmd" })),
+  "multi-line-script",
+  "resolved .cmd shim classifies multi-line argv before cross-spawn throws TypeError"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=" + "y".repeat(9_000)], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: "C:\\bin\\agy.cmd" })),
+  "too-long",
+  "resolved .cmd shim refuses single-line argv over cmd.exe limit"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=line1\nline2"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: undefined })),
+  "not-installed",
+  "unresolved Windows command with multi-line argv reports not-installed instead of TypeError"
+);
+assert.equal(
+  windowsCliLaunchRefusal("agy", ["--print=single"], { env: {} }, fakeWindowsParse({ windowsVerbatimArguments: true, file: undefined })),
+  null,
+  "unresolved Windows command with single-line argv continues to normal spawn/ENOENT"
+);
 
 // ----- Over-long direct launches (every platform) -----
 
@@ -283,6 +326,13 @@ try {
     );
     assert.equal(tooLong?.launchRefused, "too-long", "a line over cmd.exe's limit never reaches the script");
     assert.equal((await launches()).length, before, "the refused scripts never ran");
+
+    // An uninstalled command with a multi-line arg still reports not installed.
+    const missingMultiLine = await runCli("rolefit-missing-cli-probe", ["--print=line1\nline2"], undefined, { timeoutMs: 5_000 }).then(
+      () => null,
+      (error) => error
+    );
+    assert.equal(missingMultiLine?.message, "rolefit-missing-cli-probe is not installed or not on PATH.");
   }
 } finally {
   if (originalPath === undefined) delete process.env.PATH;

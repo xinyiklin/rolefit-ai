@@ -187,17 +187,22 @@ function cliLaunchRefusedError(command: string, refusal: CliLaunchRefusal): CliE
   return error;
 }
 
-// cross-spawn runs a resolved script through cmd.exe with one escaped line. An
-// unresolved command takes the same path unchecked; it fails as not installed
-// unless its line passes 32,767 characters, which reports as too long.
-function windowsCliLaunchRefusal(
+// cross-spawn runs a resolved script through cmd.exe with one escaped line.
+// Probe resolution with empty args first so cross-spawn 7.1.2+'s line-break
+// guard never throws a raw TypeError on multi-line prompts before we classify
+// a resolved script as multi-line-script or an unresolved command as missing.
+export function windowsCliLaunchRefusal(
   command: string,
   args: string[],
-  options: { cwd?: string; env: NodeJS.ProcessEnv }
-): CliLaunchRefusal | null {
-  const launch = crossSpawn._parse(command, args, options);
-  if (!launch.options.windowsVerbatimArguments || !launch.file) return null;
-  if (args.some((arg) => /[\r\n]/.test(arg))) return "multi-line-script";
+  options: { cwd?: string; env: NodeJS.ProcessEnv },
+  parseLaunch: typeof crossSpawn._parse = crossSpawn._parse
+): CliLaunchRefusal | "not-installed" | null {
+  const resolved = parseLaunch(command, [], options);
+  if (!resolved.options.windowsVerbatimArguments) return null;
+  const hasLineBreak = args.some((arg) => /[\r\n]/.test(arg));
+  if (!resolved.file) return hasLineBreak ? "not-installed" : null;
+  if (hasLineBreak) return "multi-line-script";
+  const launch = parseLaunch(command, args, options);
   const commandLine = [launch.command, ...launch.args].join(" ");
   return commandLine.length > CMD_EXE_MAX_COMMAND_LINE ? "too-long" : null;
 }
@@ -214,6 +219,10 @@ export function runCli(
     const refusal = process.platform === "win32"
       ? windowsCliLaunchRefusal(command, args, { cwd, env: childEnvironment })
       : null;
+    if (refusal === "not-installed") {
+      reject(new Error(`${command} is not installed or not on PATH.`));
+      return;
+    }
     if (refusal) {
       reject(cliLaunchRefusedError(command, refusal));
       return;
